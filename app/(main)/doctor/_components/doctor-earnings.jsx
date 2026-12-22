@@ -28,12 +28,14 @@ import { format } from "date-fns";
 import { requestPayout } from "@/actions/payout";
 import useFetch from "@/hooks/use-fetch";
 import { toast } from "sonner";
+import { centsToDollars } from "@/lib/utils";
 
 export function DoctorEarnings({ earnings, payouts = [] }) {
   const [showPayoutDialog, setShowPayoutDialog] = useState(false);
   const [paypalEmail, setPaypalEmail] = useState("");
 
   const {
+    totalEarnings = 0,
     thisMonthEarnings = 0,
     completedAppointments = 0,
     averageEarningsPerMonth = 0,
@@ -124,7 +126,9 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                 <p className="text-3xl font-bold text-white">
                   {completedAppointments}
                 </p>
-                <p className="text-xs text-muted-foreground">completed</p>
+                <p className="text-xs text-muted-foreground">
+                  completed • ${totalEarnings.toFixed(2)} earned in total
+                </p>
               </div>
               <div className="bg-emerald-900/20 p-3 rounded-full">
                 <Calendar className="h-6 w-6 text-emerald-400" />
@@ -194,7 +198,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                   <div>
                     <p className="text-muted-foreground">Pending Amount</p>
                     <p className="text-white font-medium">
-                      ${pendingPayout.netAmount.toFixed(2)}
+                      ${centsToDollars(pendingPayout.netAmountCents)}
                     </p>
                   </div>
                   <div>
@@ -279,7 +283,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                       </p>
                       <p className="text-sm text-muted-foreground">
                         {payout.credits} credits • $
-                        {payout.netAmount.toFixed(2)}
+                        {centsToDollars(payout.netAmountCents)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {payout.paypalEmail}

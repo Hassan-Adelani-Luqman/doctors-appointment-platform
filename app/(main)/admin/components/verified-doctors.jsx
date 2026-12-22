@@ -38,9 +38,9 @@ export function VerifiedDoctors({ doctors }) {
 
   const handleStatusChange = async (doctor, suspend) => {
     const confirmed = window.confirm(
-      `Are you sure you want to ${suspend ? "suspend" : "reinstate"} ${
-        doctor.name
-      }?`
+      suspend
+        ? `Are you sure you want to suspend ${doctor.name}? Their scheduled appointments will be cancelled and the patients refunded.`
+        : `Are you sure you want to reinstate ${doctor.name}?`
     );
     if (!confirmed || loading) return;
 
@@ -56,8 +56,17 @@ export function VerifiedDoctors({ doctors }) {
 
   useEffect(() => {
     if (data?.success && targetDoctor && actionType) {
-      const actionVerb = actionType === "SUSPEND" ? "Suspended" : "Reinstated";
-      toast.success(`${actionVerb} ${targetDoctor.name} successfully!`);
+      if (actionType === "SUSPEND") {
+        const n = data.cancelledAppointments ?? 0;
+        toast.success(
+          `Suspended ${targetDoctor.name}` +
+            (n > 0
+              ? `; ${n} appointment${n === 1 ? "" : "s"} cancelled and refunded`
+              : "")
+        );
+      } else {
+        toast.success(`Reinstated ${targetDoctor.name} successfully!`);
+      }
       setTargetDoctor(null);
       setActionType(null);
     }
@@ -98,7 +107,7 @@ export function VerifiedDoctors({ doctors }) {
           ) : (
             <div className="space-y-4">
               {filteredDoctors.map((doctor) => {
-                const isSuspended = doctor.verificationStatus === "REJECTED";
+                const isSuspended = doctor.verificationStatus === "SUSPENDED";
                 return (
                   <Card
                     key={doctor.id}

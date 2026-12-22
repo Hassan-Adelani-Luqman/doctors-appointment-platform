@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Card,
   CardContent,
@@ -12,19 +10,8 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { User, Stethoscope, Loader2 } from "lucide-react";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { setUserRole } from "@/actions/onboarding";
-import { doctorFormSchema } from "@/lib/schema";
-import { SPECIALTIES } from "@/lib/specialities";
+import { DoctorProfileForm } from "@/components/doctor-profile-form";
 import useFetch from "@/hooks/use-fetch";
 import { useEffect } from "react";
 
@@ -34,26 +21,6 @@ export default function OnboardingPage() {
 
   // Custom hook for user role server action
   const { loading, data, fn: submitUserRole } = useFetch(setUserRole);
-
-  // React Hook Form setup with Zod validation
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-    setValue,
-    watch,
-  } = useForm({
-    resolver: zodResolver(doctorFormSchema),
-    defaultValues: {
-      specialty: "",
-      experience: undefined,
-      credentialUrl: "",
-      description: "",
-    },
-  });
-
-  // Watch specialty value for controlled select component
-  const specialtyValue = watch("specialty");
 
   // Handle patient role selection
   const handlePatientSelection = async () => {
@@ -71,17 +38,10 @@ export default function OnboardingPage() {
     }
   }, [data]);
 
-  // Added missing onDoctorSubmit function
-  const onDoctorSubmit = async (data) => {
+  const onDoctorSubmit = async (formData) => {
     if (loading) return;
 
-    const formData = new FormData();
     formData.append("role", "DOCTOR");
-    formData.append("specialty", data.specialty);
-    formData.append("experience", data.experience.toString());
-    formData.append("credentialUrl", data.credentialUrl);
-    formData.append("description", data.description);
-
     await submitUserRole(formData);
   };
 
@@ -161,85 +121,10 @@ export default function OnboardingPage() {
             </CardDescription>
           </div>
 
-          <form onSubmit={handleSubmit(onDoctorSubmit)} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="specialty">Medical Specialty</Label>
-              <Select
-                value={specialtyValue}
-                onValueChange={(value) => setValue("specialty", value)}
-              >
-                <SelectTrigger id="specialty">
-                  <SelectValue placeholder="Select your specialty" />
-                </SelectTrigger>
-                <SelectContent>
-                  {SPECIALTIES.map((spec) => (
-                    <SelectItem
-                      key={spec.name}
-                      value={spec.name}
-                      className="flex items-center gap-2"
-                    >
-                      <span className="text-emerald-400">{spec.icon}</span>
-                      {spec.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {errors.specialty && (
-                <p className="text-sm font-medium text-red-500 mt-1">
-                  {errors.specialty.message}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="experience">Years of Experience</Label>
-              <Input
-                id="experience"
-                type="number"
-                placeholder="e.g. 5"
-                {...register("experience", { valueAsNumber: true })}
-              />
-              {errors.experience && (
-                <p className="text-sm font-medium text-red-500 mt-1">
-                  {errors.experience.message}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="credentialUrl">Link to Credential Document</Label>
-              <Input
-                id="credentialUrl"
-                type="url"
-                placeholder="https://example.com/my-medical-degree.pdf"
-                {...register("credentialUrl")}
-              />
-              {errors.credentialUrl && (
-                <p className="text-sm font-medium text-red-500 mt-1">
-                  {errors.credentialUrl.message}
-                </p>
-              )}
-              <p className="text-sm text-muted-foreground">
-                Please provide a link to your medical degree or certification
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="description">Description of Your Services</Label>
-              <Textarea
-                id="description"
-                placeholder="Describe your expertise, services, and approach to patient care..."
-                rows="4"
-                {...register("description")}
-              />
-              {errors.description && (
-                <p className="text-sm font-medium text-red-500 mt-1">
-                  {errors.description.message}
-                </p>
-              )}
-            </div>
-
-            <div className="pt-2 flex items-center justify-between">
+          <DoctorProfileForm
+            onSubmit={onDoctorSubmit}
+            loading={loading}
+            backButton={
               <Button
                 type="button"
                 variant="outline"
@@ -249,22 +134,8 @@ export default function OnboardingPage() {
               >
                 Back
               </Button>
-              <Button
-                type="submit"
-                className="bg-emerald-600 hover:bg-emerald-700"
-                disabled={loading}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  "Submit for Verification"
-                )}
-              </Button>
-            </div>
-          </form>
+            }
+          />
         </CardContent>
       </Card>
     );

@@ -1,25 +1,17 @@
-import { getDoctorById, getAvailableTimeSlots } from "@/actions/appointments";
+import { notFound } from "next/navigation";
+import { getAvailableTimeSlots } from "@/actions/appointments";
+import { getVerifiedDoctor } from "@/lib/doctors";
 import { DoctorProfile } from "./_components/doctor-profile";
-import { redirect } from "next/navigation";
 
 export default async function DoctorProfilePage({ params }) {
   const { id } = await params;
 
-  try {
-    // Fetch doctor data and available slots in parallel
-    const [doctorData, slotsData] = await Promise.all([
-      getDoctorById(id),
-      getAvailableTimeSlots(id),
-    ]);
+  // Cached: shares the layout's query
+  const doctor = await getVerifiedDoctor(id);
 
-    return (
-      <DoctorProfile
-        doctor={doctorData.doctor}
-        availableDays={slotsData.days || []}
-      />
-    );
-  } catch (error) {
-    console.error("Error loading doctor profile:", error);
-    redirect("/doctors");
-  }
+  if (!doctor) notFound();
+
+  const { days } = await getAvailableTimeSlots(id);
+
+  return <DoctorProfile doctor={doctor} availableDays={days} />;
 }

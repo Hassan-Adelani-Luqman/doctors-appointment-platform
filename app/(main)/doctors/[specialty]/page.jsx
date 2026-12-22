@@ -1,14 +1,36 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { SPECIALTIES } from "@/lib/specialities";
 import { getDoctorsBySpecialty } from "@/actions/doctors-listing";
 import { DoctorCard } from "../components/doctor-card";
 import { PageHeader } from "@/components/page-header";
 
-export default async function DoctorSpecialtyPage({ params }) {
+/** Decodes a URL segment; malformed encodings are returned unchanged. */
+function decodeSegment(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+export async function generateMetadata({ params }) {
   const { specialty } = await params;
+  return { title: `${decodeSegment(specialty)} Doctors - MediMeet` };
+}
+
+export default async function DoctorSpecialtyPage({ params }) {
+  const { specialty: segment } = await params;
 
   // Redirect to main doctors page if no specialty is provided
-  if (!specialty) {
+  if (!segment) {
     redirect("/doctors");
+  }
+
+  // e.g. "Obstetrics%20%26%20Gynecology" -> "Obstetrics & Gynecology"
+  const specialty = decodeSegment(segment);
+
+  if (!SPECIALTIES.some((s) => s.name === specialty)) {
+    notFound();
   }
 
   // Fetch doctors by specialty
@@ -21,7 +43,7 @@ export default async function DoctorSpecialtyPage({ params }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={specialty.split("%20").join(" ")}
+        title={specialty}
         backLink="/doctors"
         backLabel="All Specialties"
       />

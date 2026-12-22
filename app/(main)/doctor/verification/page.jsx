@@ -1,4 +1,4 @@
-import { ClipboardCheck, AlertCircle, XCircle } from "lucide-react";
+import { ClipboardCheck, AlertCircle, XCircle, Ban } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -10,17 +10,30 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { getCurrentUser } from "@/actions/onboarding";
 import { redirect } from "next/navigation";
+import { SUPPORT_EMAIL } from "@/lib/support";
+
+export const metadata = {
+  title: "Doctor Verification - MediMeet",
+};
 
 export default async function VerificationPage() {
   // Get complete user profile
   const user = await getCurrentUser();
 
+  if (user?.role !== "DOCTOR") {
+    redirect("/onboarding");
+  }
+
   // If already verified, redirect to dashboard
-  if (user?.verificationStatus === "VERIFIED") {
+  if (user.verificationStatus === "VERIFIED") {
     redirect("/doctor");
   }
 
-  const isRejected = user?.verificationStatus === "REJECTED";
+  if (user.verificationStatus === "SUSPENDED") {
+    return <SuspendedNotice />;
+  }
+
+  const isRejected = user.verificationStatus === "REJECTED";
 
   return (
     <div className="container mx-auto px-4 py-12">
@@ -114,13 +127,63 @@ export default async function VerificationPage() {
                   >
                     <Link href="/">Return to Home</Link>
                   </Button>
-                  <Button
-                    asChild
-                    className="bg-emerald-600 hover:bg-emerald-700"
-                  >
-                    <Link href="/contact-support">Contact Support</Link>
-                  </Button>
+                  {SUPPORT_EMAIL && (
+                    <Button
+                      asChild
+                      className="bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
+                    </Button>
+                  )}
                 </>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function SuspendedNotice() {
+  return (
+    <div className="container mx-auto px-4 py-12">
+      <div className="max-w-2xl mx-auto">
+        <Card className="border-emerald-900/20">
+          <CardHeader className="text-center">
+            <div className="mx-auto p-4 bg-red-900/20 rounded-full mb-4 w-fit">
+              <Ban className="h-8 w-8 text-red-400" />
+            </div>
+            <CardTitle className="text-2xl font-bold text-white">
+              Account Suspended
+            </CardTitle>
+            <CardDescription className="text-lg">
+              Your doctor account has been suspended by our administrative team
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-center">
+            <div className="bg-red-900/10 border border-red-900/20 rounded-lg p-4 mb-6 flex items-start">
+              <AlertCircle className="h-5 w-5 text-red-400 mr-3 mt-0.5 flex-shrink-0" />
+              <p className="text-muted-foreground text-left">
+                Patients can&apos;t book appointments with you while your
+                account is suspended, and your scheduled appointments have
+                been cancelled and refunded. Please contact our support team
+                if you have questions or would like your account reviewed.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-4 justify-center">
+              <Button
+                asChild
+                variant="outline"
+                className="border-emerald-900/30"
+              >
+                <Link href="/">Return to Home</Link>
+              </Button>
+              {SUPPORT_EMAIL && (
+                <Button asChild className="bg-emerald-600 hover:bg-emerald-700">
+                  <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
+                </Button>
               )}
             </div>
           </CardContent>

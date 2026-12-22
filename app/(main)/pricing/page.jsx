@@ -3,8 +3,14 @@ import Link from "next/link";
 import { ArrowLeft, CreditCard, Shield, Check } from "lucide-react";
 import { PricingTable } from "@clerk/nextjs";
 import { Badge } from "@/components/ui/badge";
+import { SUPPORT_EMAIL } from "@/lib/support";
 import { Card, CardContent } from "@/components/ui/card";
 import Pricing from "@/components/pricing";
+
+export const metadata = {
+  title: "Pricing - MediMeet",
+  description: "Credit packages for video consultations with verified doctors",
+};
 
 export default async function PricingPage() {
   return (
@@ -41,15 +47,23 @@ export default async function PricingPage() {
       {/* Pricing Table Section */}
       <Pricing />
 
-      {/* FAQ Section - Optional */}
-      <div className="max-w-3xl mx-auto mt-16 text-center">
-        <h2 className="text-2xl font-bold text-white mb-2">
-          Questions? We're Here to Help
-        </h2>
-        <p className="text-muted-foreground mb-4">
-          Contact our support team at support@medimeet.com
-        </p>
-      </div>
+      {/* Support contact, when one is configured */}
+      {SUPPORT_EMAIL && (
+        <div className="max-w-3xl mx-auto mt-16 text-center">
+          <h2 className="text-2xl font-bold text-white mb-2">
+            Questions? We're Here to Help
+          </h2>
+          <p className="text-muted-foreground mb-4">
+            Contact our support team at{" "}
+            <a
+              href={`mailto:${SUPPORT_EMAIL}`}
+              className="text-emerald-400 hover:underline"
+            >
+              {SUPPORT_EMAIL}
+            </a>
+          </p>
+        </div>
+      )}
     </div>
   );
 }

@@ -49,6 +49,7 @@ enum VerificationStatus {
   PENDING
   VERIFIED
   REJECTED
+  SUSPENDED // Verified doctor suspended by an admin
 }
 
 model Availability {
@@ -57,6 +58,7 @@ model Availability {
   doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   startTime DateTime
   endTime   DateTime
+  timeZone  String   @default("UTC") // Doctor's IANA time zone; start/end are wall-clock times in it
   status    SlotStatus @default(AVAILABLE)
   
   @@index([doctorId, startTime])
@@ -77,12 +79,12 @@ model Appointment {
   startTime         DateTime // Start time of appointment
   endTime           DateTime // End time of appointment
   status            AppointmentStatus @default(SCHEDULED)
+  doctorCredited    Boolean  @default(false) // Doctor has been paid the credits for this appointment
   notes             String?  @db.Text
   patientDescription String? @db.Text
     
   // Video session fields
   videoSessionId    String?  // Vonage Video API Session ID
-  videoSessionToken String?  // Optional: Can store tokens if needed
   
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -104,7 +106,12 @@ model CreditTransaction {
   amount            Int      // Positive for additions, negative for usage
   type              TransactionType
   packageId         String?  // Reference to which package was purchased
+  allocationPeriod  String?  // "YYYY-MM" (UTC) for monthly plan allocations
   createdAt         DateTime @default(now())
+
+  // At most one allocation per user, month and plan: makes monthly credit
+  // allocation idempotent under concurrent requests.
+  @@unique([userId, allocationPeriod, packageId])
 }
 
 enum TransactionType {
@@ -117,10 +124,10 @@ model Payout {
   id              String        @id @default(uuid())
   doctorId        String
   doctor          User          @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  amount          Float         // Total payout amount in USD
+  amountCents     Int           // Total payout amount in US cents
   credits         Int           // Number of credits being paid out
-  platformFee     Float         // Platform fee deducted (2 USD per credit)
-  netAmount       Float         // Amount doctor receives (8 USD per credit)
+  platformFeeCents Int          // Platform fee deducted, in cents (2 USD per credit)
+  netAmountCents  Int           // Amount doctor receives, in cents (8 USD per credit)
   paypalEmail     String        // Doctor's PayPal email for payout
   status          PayoutStatus  @default(PROCESSING)
   createdAt       DateTime      @default(now())

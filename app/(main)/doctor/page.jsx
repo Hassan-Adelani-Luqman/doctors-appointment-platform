@@ -11,6 +11,15 @@ import { DoctorEarnings } from "./_components/doctor-earnings";
 export default async function DoctorDashboardPage() {
   const user = await getCurrentUser();
 
+  // Check the role before loading doctor data, which throws for non-doctors
+  if (user?.role !== "DOCTOR") {
+    redirect("/onboarding");
+  }
+
+  if (user.verificationStatus !== "VERIFIED") {
+    redirect("/doctor/verification");
+  }
+
   const [appointmentsData, availabilityData, earningsData, payoutsData] =
     await Promise.all([
       getDoctorAppointments(),
@@ -18,16 +27,6 @@ export default async function DoctorDashboardPage() {
       getDoctorEarnings(),
       getDoctorPayouts(),
     ]);
-
-  //   // Redirect if not a doctor
-  if (user?.role !== "DOCTOR") {
-    redirect("/onboarding");
-  }
-
-  // If already verified, redirect to dashboard
-  if (user?.verificationStatus !== "VERIFIED") {
-    redirect("/doctor/verification");
-  }
 
   return (
     <Tabs

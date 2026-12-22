@@ -30,16 +30,11 @@ import {
   addAppointmentNotes,
   markAppointmentCompleted,
 } from "@/actions/doctor";
-import { generateVideoToken } from "@/actions/appointments";
 import useFetch from "@/hooks/use-fetch";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
-export function AppointmentCard({
-  appointment,
-  userRole,
-  refetchAppointments,
-}) {
+export function AppointmentCard({ appointment, userRole }) {
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState(null); // 'cancel', 'notes', 'video', or 'complete'
   const [notes, setNotes] = useState(appointment.notes || "");
@@ -56,11 +51,6 @@ export function AppointmentCard({
     fn: submitNotes,
     data: notesData,
   } = useFetch(addAppointmentNotes);
-  const {
-    loading: tokenLoading,
-    fn: submitTokenRequest,
-    data: tokenData,
-  } = useFetch(generateVideoToken);
   const {
     loading: completeLoading,
     fn: submitMarkCompleted,
@@ -146,15 +136,13 @@ export function AppointmentCard({
     await submitNotes(formData);
   };
 
-  // Handle join video call
-  const handleJoinVideoCall = async () => {
-    if (tokenLoading) return;
+  // Handle join video call: the call page checks access and creates the
+  // token on the server, so nothing sensitive goes in the URL
+  const handleJoinVideoCall = () => {
+    if (action === "video") return;
 
     setAction("video");
-
-    const formData = new FormData();
-    formData.append("appointmentId", appointment.id);
-    await submitTokenRequest(formData);
+    router.push(`/video-call/${appointment.id}`);
   };
 
   // Handle successful operations
@@ -162,61 +150,34 @@ export function AppointmentCard({
     if (cancelData?.success) {
       toast.success("Appointment cancelled successfully");
       setOpen(false);
-      if (refetchAppointments) {
-        refetchAppointments();
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     }
-  }, [cancelData, refetchAppointments, router]);
+  }, [cancelData, router]);
 
   useEffect(() => {
     if (completeData?.success) {
       toast.success("Appointment marked as completed");
       setOpen(false);
-      if (refetchAppointments) {
-        refetchAppointments();
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     }
-  }, [completeData, refetchAppointments, router]);
+  }, [completeData, router]);
 
   useEffect(() => {
     if (notesData?.success) {
       toast.success("Notes saved successfully");
       setAction(null);
-      if (refetchAppointments) {
-        refetchAppointments();
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     }
-  }, [notesData, refetchAppointments, router]);
+  }, [notesData, router]);
 
-  useEffect(() => {
-    if (tokenData?.success) {
-      // Redirect to video call page with token and session ID
-      router.push(
-        `/video-call?sessionId=${tokenData.videoSessionId}&token=${tokenData.token}&appointmentId=${appointment.id}`
-      );
-    } else if (tokenData?.error) {
-      setAction(null);
-    }
-  }, [tokenData, appointment.id, router]);
-
-  // Determine if appointment is active (within 30 minutes of start time)
+  // Determine if the video call can be joined. Mirrors the server-side rule
+  // in lib/video.js: from 30 minutes before the start until 30 minutes after
+  // the scheduled end.
   const isAppointmentActive = () => {
-    const now = new Date();
-    const appointmentTime = new Date(appointment.startTime);
-    const appointmentEndTime = new Date(appointment.endTime);
-
-    // Can join 30 minutes before start until end time
-    return (
-      (appointmentTime.getTime() - now.getTime() <= 30 * 60 * 1000 &&
-        now < appointmentTime) ||
-      (now >= appointmentTime && now <= appointmentEndTime)
-    );
+    const now = Date.now();
+    const start = new Date(appointment.startTime).getTime();
+    const end = new Date(appointment.endTime).getTime();
+    return now >= start - 30 * 60 * 1000 && now <= end + 30 * 60 * 1000;
   };
 
   // Determine other party information based on user role
@@ -418,12 +379,10 @@ export function AppointmentCard({
                 </h4>
                 <Button
                   className="w-full bg-emerald-600 hover:bg-emerald-700"
-                  disabled={
-                    !isAppointmentActive() || action === "video" || tokenLoading
-                  }
+                  disabled={!isAppointmentActive() || action === "video"}
                   onClick={handleJoinVideoCall}
                 >
-                  {tokenLoading || action === "video" ? (
+                  {action === "video" ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       Preparing Video Call...
@@ -539,8 +498,11 @@ export function AppointmentCard({
                 </Button>
               )}
 
-              {/* Cancel Button - For scheduled appointments */}
-              {appointment.status === "SCHEDULED" && (
+              {/* Cancel Button - For scheduled appointments (patients only
+                  until the start time; mirrors the server-side rule) */}
+              {appointment.status === "SCHEDULED" &&
+                (userRole === "DOCTOR" ||
+                  new Date() < new Date(appointment.startTime)) && (
                 <Button
                   variant="outline"
                   onClick={handleCancelAppointment}
