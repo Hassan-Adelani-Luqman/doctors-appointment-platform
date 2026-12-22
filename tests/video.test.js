@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getVideoCallAccess } from "@/lib/video";
 import { asUser, mkAppointment, mkDoctor, mkPatient, resetDb, vonage } from "./helpers.js";
 
@@ -12,17 +12,21 @@ const access = (userId, appointmentId) => asUser(userId, () => getVideoCallAcces
 
 describe("video call access", () => {
   beforeEach(async () => {
+    vi.stubEnv("NEXT_PUBLIC_VONAGE_APPLICATION_ID", "test-app-id");
     await resetDb();
     await mkDoctor("doc");
     await mkPatient("p1");
     await mkPatient("p2");
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it("gives participants a server-generated token from 30 minutes before the start", async () => {
     const appointment = await call(10);
 
     const patient = await access("p1", appointment.id);
     expect(patient).toMatchObject({
+      appId: "test-app-id",
       token: "tok-sess-10",
       sessionId: "sess-10",
       backHref: "/appointments",
@@ -53,6 +57,16 @@ describe("video call access", () => {
     expect((await access("p1", (await call(-65)).id)).error).toBe("This appointment has ended.");
     // An overrunning consultation can still be rejoined
     expect((await access("p1", (await call(-45)).id)).token).toBeTruthy();
+  });
+
+  it("explains instead of failing when Vonage is not configured", async () => {
+    vi.stubEnv("NEXT_PUBLIC_VONAGE_APPLICATION_ID", "");
+    const appointment = await call(10);
+
+    const result = await access("p1", appointment.id);
+
+    expect(result.error).toBe("Video calls are not available right now.");
+    expect(result.token).toBeUndefined();
   });
 
   it("refuses cancelled appointments and missing IDs", async () => {

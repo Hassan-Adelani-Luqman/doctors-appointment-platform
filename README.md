@@ -1,6 +1,6 @@
 # 🏥 Doctors Appointment Platform
 
-A full-stack telemedicine platform that connects patients with verified doctors through video consultations. Built with Next.js 15, featuring a credit-based payment system, real-time video calls, and comprehensive admin management.
+A full-stack telemedicine platform that connects patients with verified doctors through video consultations. Built with Next.js 16, featuring a credit-based payment system, real-time video calls, and comprehensive admin management.
 
 <img width="1470" alt="Screenshot 2025-05-27 at 1 18 06 PM" src="https://github.com/user-attachments/assets/a0d3d443-f5e1-433a-85a7-a76a3866858d" />
 
@@ -32,13 +32,13 @@ A full-stack telemedicine platform that connects patients with verified doctors 
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **Framework**: [Next.js 15](https://nextjs.org/) with React 19
+- **Framework**: [Next.js 16](https://nextjs.org/) with React 19
 - **Styling**: [Tailwind CSS 4](https://tailwindcss.com/) with custom dark theme
 - **UI Components**: [shadcn/ui](https://ui.shadcn.com/) (Radix UI primitives)
 - **Forms**: React Hook Form with Zod validation
 - **Icons**: Lucide React
 - **Date Handling**: date-fns with `@date-fns/tz`
-- **Language**: TypeScript on the server (`lib/`, `actions/`), JavaScript in the UI (being migrated)
+- **Language**: TypeScript (strict)
 
 ### Backend & Infrastructure
 - **Database**: PostgreSQL with [Prisma ORM](https://www.prisma.io/)
@@ -157,7 +157,7 @@ email and environment variables step by step.
 
 ```
 doctors-appointment-platform/
-├── app/                          # Next.js 15 App Router
+├── app/                          # Next.js App Router
 │   ├── (auth)/                   # Sign in and sign up
 │   ├── (main)/
 │   │   ├── admin/                # Doctor review, suspension, payouts
@@ -168,13 +168,13 @@ doctors-appointment-platform/
 │   │   ├── pricing/              # Credit packages
 │   │   └── video-call/[appointmentId]/  # Video consultation
 │   ├── api/webhooks/clerk/       # Clerk user-sync webhook
-│   ├── layout.js                 # Root layout with Clerk provider
-│   └── page.js                   # Landing page
-├── actions/                      # Server Actions (TypeScript)
+│   ├── layout.tsx                # Root layout with Clerk provider
+│   └── page.tsx                  # Landing page
+├── actions/                      # Server Actions
 ├── components/                   # Shared components and shadcn/ui
-├── hooks/use-fetch.js            # Calls a server action and shows its errors
-├── lib/                          # Server logic (TypeScript): credits, booking
-│                                 # helpers, video access, users, email
+├── hooks/                        # useFetch (calls server actions), useNow (clock)
+├── lib/                          # Server logic: credits, booking, video access,
+│                                 # users, email; shared types
 ├── prisma/
 │   ├── schema.prisma
 │   ├── migrations/
@@ -298,4 +298,4 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ---
 
-**Built with ❤️ using Next.js 15, Prisma, Clerk, and Vonage Video API**
+**Built with ❤️ using Next.js 16, Prisma, Clerk, and Vonage Video API**

@@ -47,7 +47,20 @@ export async function createVideoSession() {
  *   | { appId: string, sessionId: string, token: string, backHref: string }
  * >}
  */
-export async function getVideoCallAccess(appointmentId: unknown) {
+/** Either why the user cannot join, or what the call page needs to connect. */
+export type VideoCallAccess =
+  | { error: string; backHref?: string }
+  | {
+      error?: undefined;
+      appId: string;
+      sessionId: string;
+      token: string;
+      backHref: string;
+    };
+
+export async function getVideoCallAccess(
+  appointmentId: unknown
+): Promise<VideoCallAccess> {
   const { userId } = await auth();
 
   if (!userId) {
@@ -107,8 +120,14 @@ export async function getVideoCallAccess(appointmentId: unknown) {
     }),
   });
 
+  const appId = process.env.NEXT_PUBLIC_VONAGE_APPLICATION_ID;
+  if (!appId) {
+    console.error("NEXT_PUBLIC_VONAGE_APPLICATION_ID is not set");
+    return { error: "Video calls are not available right now.", backHref };
+  }
+
   return {
-    appId: process.env.NEXT_PUBLIC_VONAGE_APPLICATION_ID,
+    appId,
     sessionId: appointment.videoSessionId,
     token,
     backHref,
