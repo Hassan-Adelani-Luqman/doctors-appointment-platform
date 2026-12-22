@@ -8,6 +8,29 @@ import { doctorFormSchema } from "@/lib/schema";
 import { SPECIALTIES } from "@/lib/specialities";
 
 /**
+ * Validates a doctor application server-side with the same schema the form
+ * uses. Throws an ActionError with the first problem found.
+ */
+function parseDoctorProfile(formData) {
+  const parsed = doctorFormSchema.safeParse({
+    specialty: formData.get("specialty"),
+    experience: Number(formData.get("experience")),
+    credentialUrl: formData.get("credentialUrl"),
+    description: formData.get("description"),
+  });
+
+  if (!parsed.success) {
+    throw new ActionError(parsed.error.issues[0]?.message || "Invalid input");
+  }
+
+  if (!SPECIALTIES.some((s) => s.name === parsed.data.specialty)) {
+    throw new ActionError("Invalid specialty");
+  }
+
+  return parsed.data;
+}
+
+/**
  * Sets the user's role and related information
  */
 export async function setUserRole(formData) {
@@ -43,25 +66,9 @@ export async function setUserRole(formData) {
     if (role === "PATIENT") {
       data = { role: "PATIENT" };
     } else {
-      // Validate inputs server-side with the same schema the form uses
-      const parsed = doctorFormSchema.safeParse({
-        specialty: formData.get("specialty"),
-        experience: Number(formData.get("experience")),
-        credentialUrl: formData.get("credentialUrl"),
-        description: formData.get("description"),
-      });
-
-      if (!parsed.success) {
-        throw new ActionError(parsed.error.issues[0]?.message || "Invalid input");
-      }
-
-      if (!SPECIALTIES.some((s) => s.name === parsed.data.specialty)) {
-        throw new ActionError("Invalid specialty");
-      }
-
       data = {
         role: "DOCTOR",
-        ...parsed.data,
+        ...parseDoctorProfile(formData),
         verificationStatus: "PENDING",
       };
     }
@@ -87,6 +94,47 @@ export async function setUserRole(formData) {
     };
   } catch (error) {
     return actionError(error, "Failed to update your profile");
+  }
+}
+
+/**
+ * Lets a doctor whose application is pending or was rejected update their
+ * details and send the application back for review. Verified and suspended
+ * doctors cannot use this.
+ */
+export async function resubmitDoctorApplication(formData) {
+  try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
+    const profile = parseDoctorProfile(formData);
+
+    // Conditional on the current status, so a doctor who was verified or
+    // suspended in the meantime is not sent back to the review queue
+    const { count } = await db.user.updateMany({
+      where: {
+        clerkUserId: userId,
+        role: "DOCTOR",
+        verificationStatus: { in: ["PENDING", "REJECTED"] },
+      },
+      data: {
+        ...profile,
+        verificationStatus: "PENDING",
+      },
+    });
+
+    if (count === 0) {
+      throw new ActionError("Your application can no longer be changed");
+    }
+
+    revalidatePath("/doctor/verification");
+    revalidatePath("/admin");
+    return { success: true, redirect: "/doctor/verification" };
+  } catch (error) {
+    return actionError(error, "Failed to update your application");
   }
 }
 

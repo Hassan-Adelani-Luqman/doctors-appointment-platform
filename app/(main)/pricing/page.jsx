@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, CreditCard, Shield, Check } from "lucide-react";
 import { PricingTable } from "@clerk/nextjs";
 import { Badge } from "@/components/ui/badge";
+import { SUPPORT_EMAIL } from "@/lib/support";
 import { Card, CardContent } from "@/components/ui/card";
 import Pricing from "@/components/pricing";
 
@@ -47,7 +48,13 @@ export default async function PricingPage() {
           Questions? We're Here to Help
         </h2>
         <p className="text-muted-foreground mb-4">
-          Contact our support team at support@medimeet.com
+          Contact our support team at{" "}
+          <a
+            href={`mailto:${SUPPORT_EMAIL}`}
+            className="text-emerald-400 hover:underline"
+          >
+            {SUPPORT_EMAIL}
+          </a>
         </p>
       </div>
     </div>

@@ -10,13 +10,18 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { getCurrentUser } from "@/actions/onboarding";
 import { redirect } from "next/navigation";
+import { SUPPORT_EMAIL } from "@/lib/support";
 
 export default async function VerificationPage() {
   // Get complete user profile
   const user = await getCurrentUser();
 
+  if (user?.role !== "DOCTOR") {
+    redirect("/onboarding");
+  }
+
   // If already verified, redirect to dashboard
-  if (user?.verificationStatus === "VERIFIED") {
+  if (user.verificationStatus === "VERIFIED") {
     redirect("/doctor");
   }
 
@@ -118,7 +123,7 @@ export default async function VerificationPage() {
                     asChild
                     className="bg-emerald-600 hover:bg-emerald-700"
                   >
-                    <Link href="/contact-support">Contact Support</Link>
+                    <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
                   </Button>
                 </>
               )}
