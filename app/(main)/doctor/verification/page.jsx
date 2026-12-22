@@ -12,6 +12,10 @@ import { getCurrentUser } from "@/actions/onboarding";
 import { redirect } from "next/navigation";
 import { SUPPORT_EMAIL } from "@/lib/support";
 
+export const metadata = {
+  title: "Doctor Verification - MediMeet",
+};
+
 export default async function VerificationPage() {
   // Get complete user profile
   const user = await getCurrentUser();
@@ -123,12 +127,14 @@ export default async function VerificationPage() {
                   >
                     <Link href="/">Return to Home</Link>
                   </Button>
-                  <Button
-                    asChild
-                    className="bg-emerald-600 hover:bg-emerald-700"
-                  >
-                    <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
-                  </Button>
+                  {SUPPORT_EMAIL && (
+                    <Button
+                      asChild
+                      className="bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
+                    </Button>
+                  )}
                 </>
               )}
             </div>
@@ -174,9 +180,11 @@ function SuspendedNotice() {
               >
                 <Link href="/">Return to Home</Link>
               </Button>
-              <Button asChild className="bg-emerald-600 hover:bg-emerald-700">
-                <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
-              </Button>
+              {SUPPORT_EMAIL && (
+                <Button asChild className="bg-emerald-600 hover:bg-emerald-700">
+                  <a href={`mailto:${SUPPORT_EMAIL}`}>Contact Support</a>
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>

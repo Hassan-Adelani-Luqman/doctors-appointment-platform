@@ -8,7 +8,7 @@ A full-stack telemedicine platform that connects patients with verified doctors 
 
 ### For Patients
 - 🔐 **Secure Authentication** - Sign up/sign in with Clerk authentication
-- 👨‍⚕️ **Doctor Discovery** - Browse doctors by 14+ medical specialties (Cardiology, Dermatology, Neurology, etc.)
+- 👨‍⚕️ **Doctor Discovery** - Browse doctors by 15 medical specialties (Cardiology, Dermatology, Neurology, etc.)
 - 📅 **Smart Booking System** - View real-time doctor availability and book appointments
 - 💳 **Credit-Based System** - Purchase credit packages through Clerk Billing (2 credits per appointment)
 - 🎥 **Video Consultations** - Secure HD video calls powered by Vonage Video API
@@ -37,7 +37,8 @@ A full-stack telemedicine platform that connects patients with verified doctors 
 - **UI Components**: [shadcn/ui](https://ui.shadcn.com/) (Radix UI primitives)
 - **Forms**: React Hook Form with Zod validation
 - **Icons**: Lucide React
-- **Date Handling**: date-fns
+- **Date Handling**: date-fns with `@date-fns/tz`
+- **Language**: TypeScript on the server (`lib/`, `actions/`), JavaScript in the UI (being migrated)
 
 ### Backend & Infrastructure
 - **Database**: PostgreSQL with [Prisma ORM](https://www.prisma.io/)
@@ -45,6 +46,8 @@ A full-stack telemedicine platform that connects patients with verified doctors 
 - **Video Calls**: [Vonage Video API](https://www.vonage.com/communications-apis/video/) (formerly TokBox/OpenTok)
 - **Payments**: Clerk Billing for credit purchases
 - **Server Actions**: Next.js Server Actions for API routes
+- **Email**: [Resend](https://resend.com/) for notifications (optional)
+- **Testing**: [Vitest](https://vitest.dev/) integration tests against PostgreSQL, run in GitHub Actions
 
 ### Database Schema
 - **Users** - Multi-role system (Patient, Doctor, Admin)
@@ -56,29 +59,22 @@ A full-stack telemedicine platform that connects patients with verified doctors 
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 18+ and npm/yarn/pnpm
+- Node.js 20+ and npm
 - PostgreSQL database (recommend [Neon](https://neon.tech/) for serverless Postgres)
 - [Clerk](https://clerk.com/) account
 - [Vonage](https://www.vonage.com/) Video API account
+- Docker, to run the tests locally (optional)
 
 ### Environment Variables
 
-Create a `.env` file in the root directory:
+Copy `.env.example` to `.env` and fill it in. It documents every variable:
 
-```env
-# Database
-DATABASE_URL="postgresql://..."
-
-# Clerk Authentication
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-CLERK_SECRET_KEY=sk_test_...
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-
-# Vonage Video API
-NEXT_PUBLIC_VONAGE_APPLICATION_ID=your_app_id
-VONAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
-```
+- `DATABASE_URL`: PostgreSQL connection string
+- Clerk keys, plus `CLERK_WEBHOOK_SIGNING_SECRET` for the user-sync webhook
+- Vonage application ID and private key
+- Optional: `RESEND_API_KEY` and `EMAIL_FROM` for email notifications,
+  `NEXT_PUBLIC_APP_URL` for links in emails, and `NEXT_PUBLIC_SUPPORT_EMAIL`
+  for the support address shown to users
 
 ### Installation
 
@@ -99,26 +95,55 @@ pnpm install
 
 3. **Set up the database**
 ```bash
-# Generate Prisma client
-npx prisma generate
-
-# Run migrations
+# Apply migrations
 npx prisma migrate deploy
 
-# (Optional) Seed the database
-npx prisma db seed
+# (Optional) Add demo doctors, and make your account an admin.
+# Sign in to the app once first, then:
+ADMIN_EMAIL=you@example.com npx prisma db seed
 ```
 
-4. **Run the development server**
+The seed creates six fictional, verified doctors with daily hours so you can
+try booking straight away. They can't sign in, so nobody joins their calls.
+
+4. **Set up the Clerk webhook** (recommended)
+
+In the Clerk dashboard, add a webhook endpoint at
+`https://<your-domain>/api/webhooks/clerk` subscribed to `user.created`,
+`user.updated` and `user.deleted`, and put its signing secret in
+`CLERK_WEBHOOK_SIGNING_SECRET`. Users are also created on their first visit,
+so the app works without it, but profile changes and account deletions are
+only synced through the webhook.
+
+5. **Run the development server**
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) to see the application.
+
+### Testing
+
+The tests run the real server actions against a real PostgreSQL database;
+only Clerk, Vonage, email and Next's cache are replaced. They empty every
+table, so they use their own database, `TEST_DATABASE_URL`, never
+`DATABASE_URL`.
+
+```bash
+npm run test:db    # starts a disposable Postgres in Docker on port 55432
+TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/medimeet_test npm test
+```
+
+Other checks:
+
+```bash
+npm run lint
+npm run typecheck
+```
+
+GitHub Actions runs lint, the type check, the tests (in two server time
+zones), a migrations-vs-schema check and a production build on every push
+to `main` and every pull request.
 
 ### Build for Production
 
@@ -132,54 +157,30 @@ npm start
 ```
 doctors-appointment-platform/
 ├── app/                          # Next.js 15 App Router
-│   ├── (auth)/                   # Authentication routes
-│   │   ├── sign-in/              # Sign in page
-│   │   └── sign-up/              # Sign up page
-│   ├── (main)/                   # Protected routes
-│   │   ├── admin/                # Admin dashboard
+│   ├── (auth)/                   # Sign in and sign up
+│   ├── (main)/
+│   │   ├── admin/                # Doctor review, suspension, payouts
 │   │   ├── appointments/         # Patient appointments
-│   │   ├── doctor/               # Doctor dashboard
-│   │   │   ├── _components/      # Earnings, availability, appointments
-│   │   │   └── verification/     # Doctor verification page
-│   │   ├── doctors/              # Doctor listing and profiles
-│   │   │   ├── [specialty]/      # Filter by specialty
-│   │   │   └── components/       # Doctor cards
-│   │   ├── onboarding/           # User role selection
+│   │   ├── doctor/               # Doctor dashboard, verification, update application
+│   │   ├── doctors/              # Doctor listing and profiles by specialty
+│   │   ├── onboarding/           # Role selection
 │   │   ├── pricing/              # Credit packages
-│   │   └── video-call/           # Video consultation interface
-│   ├── globals.css               # Global styles
+│   │   └── video-call/[appointmentId]/  # Video consultation
+│   ├── api/webhooks/clerk/       # Clerk user-sync webhook
 │   ├── layout.js                 # Root layout with Clerk provider
 │   └── page.js                   # Landing page
-├── actions/                      # Server Actions
-│   ├── admin.js                  # Admin operations
-│   ├── appointments.js           # Booking and management
-│   ├── credits.js                # Credit transactions
-│   ├── doctor.js                 # Doctor operations
-│   ├── doctors-listing.js        # Doctor listings
-│   ├── onboarding.js             # User onboarding
-│   ├── patient.js                # Patient operations
-│   └── payout.js                 # Payout processing
-├── components/                   # Reusable components
-│   ├── ui/                       # shadcn/ui components
-│   ├── appointment-card.jsx      # Appointment display
-│   ├── header.jsx                # Navigation header
-│   ├── page-header.jsx           # Page titles
-│   └── pricing.jsx               # Clerk pricing table
-├── hooks/                        # Custom React hooks
-│   └── use-fetch.js              # Server action wrapper
-├── lib/                          # Utilities
-│   ├── checkUser.js              # User verification
-│   ├── data.js                   # Static content (features, testimonials)
-│   ├── prisma.js                 # Prisma client singleton
-│   ├── schema.js                 # Zod validation schemas
-│   ├── specialities.js           # Medical specialties list
-│   └── utils.js                  # Helper functions
-├── prisma/                       # Database
-│   ├── schema.prisma             # Database schema
-│   └── migrations/               # Migration history
-├── public/                       # Static assets
-├── middleware.js                 # Clerk auth middleware
-└── package.json                  # Dependencies
+├── actions/                      # Server Actions (TypeScript)
+├── components/                   # Shared components and shadcn/ui
+├── hooks/use-fetch.js            # Calls a server action and shows its errors
+├── lib/                          # Server logic (TypeScript): credits, booking
+│                                 # helpers, video access, users, email
+├── prisma/
+│   ├── schema.prisma
+│   ├── migrations/
+│   └── seed.mjs                  # Demo data
+├── tests/                        # Vitest integration tests
+├── .github/workflows/ci.yml      # CI
+└── middleware.ts                 # Clerk auth middleware
 ```
 
 ## 💡 Key Workflows
@@ -195,9 +196,9 @@ doctors-appointment-platform/
 ### Doctor Journey
 1. **Sign Up** → Choose "Doctor" role in onboarding
 2. **Submit Credentials** → Upload medical credentials for verification
-3. **Wait for Approval** → Admin reviews and verifies credentials
+3. **Wait for Approval** → Admin reviews and verifies credentials (rejected applications can be updated and resubmitted)
 4. **Set Availability** → Create time slots for consultations
-5. **Conduct Appointments** → Join video calls with patients
+5. **Conduct Appointments** → Join video calls with patients, then mark them complete to receive the credits
 6. **Request Payout** → Cash out earnings via PayPal ($8 per credit)
 
 ### Admin Journey
@@ -210,6 +211,7 @@ doctors-appointment-platform/
 
 - **Patient Credits**: Purchase through Clerk Billing subscription
 - **Cost per Appointment**: 2 credits
+- **Escrow**: credits are taken from the patient at booking and paid to the doctor when the appointment is marked complete; cancellations refund the patient
 - **Doctor Earnings**: $10 per credit total
   - Platform fee: $2 per credit
   - Doctor receives: $8 per credit
@@ -223,7 +225,7 @@ The platform uses **Vonage Video API** for secure, high-quality video consultati
 - **Session Creation**: Generated for each appointment via server action
 - **Video Controls**: Toggle camera and microphone
 - **Multi-participant**: Support for 1-on-1 consultations
-- **Session Tokens**: Secure token-based authentication
+- **Session Tokens**: Generated on the server for each participant, only around the appointment time, and never stored or put in URLs
 - **Real-time Communication**: WebRTC-based video streaming
 
 ## 🔒 Security Features
@@ -254,6 +256,7 @@ The platform uses **Vonage Video API** for secure, high-quality video consultati
 - Neurology
 - Obstetrics & Gynecology
 - Oncology
+- Ophthalmology
 - Orthopedics
 - Pediatrics
 - Psychiatry

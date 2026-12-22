@@ -6,6 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/actions/onboarding";
 
+export const metadata = {
+  title: "My Appointments - MediMeet",
+};
+
 export default async function PatientAppointmentsPage() {
   const user = await getCurrentUser();
 

@@ -13,6 +13,11 @@ function decodeSegment(segment) {
   }
 }
 
+export async function generateMetadata({ params }) {
+  const { specialty } = await params;
+  return { title: `${decodeSegment(specialty)} Doctors - MediMeet` };
+}
+
 export default async function DoctorSpecialtyPage({ params }) {
   const { specialty: segment } = await params;
 
