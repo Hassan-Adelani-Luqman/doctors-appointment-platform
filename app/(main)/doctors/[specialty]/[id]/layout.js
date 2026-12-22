@@ -1,11 +1,15 @@
-import { getDoctorById } from "@/actions/appointments";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { getVerifiedDoctor } from "@/lib/doctors";
 import { PageHeader } from "@/components/page-header";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
+  const doctor = await getVerifiedDoctor(id);
 
-  const { doctor } = await getDoctorById(id);
+  if (!doctor) {
+    return { title: "Doctor not found - MediMeet" };
+  }
+
   return {
     title: `Dr. ${doctor.name} - MediMeet`,
     description: `Book an appointment with Dr. ${doctor.name}, ${doctor.specialty} specialist with ${doctor.experience} years of experience.`,
@@ -14,16 +18,15 @@ export async function generateMetadata({ params }) {
 
 export default async function DoctorProfileLayout({ children, params }) {
   const { id } = await params;
-  const { doctor } = await getDoctorById(id);
+  const doctor = await getVerifiedDoctor(id);
 
-  if (!doctor) redirect("/doctors");
+  if (!doctor) notFound();
 
   return (
     <div className="container mx-auto">
       <PageHeader
-        // icon={<Stethoscope />}
         title={"Dr. " + doctor.name}
-        backLink={`/doctors/${doctor.specialty}`}
+        backLink={`/doctors/${encodeURIComponent(doctor.specialty)}`}
         backLabel={`Back to ${doctor.specialty}`}
       />
 

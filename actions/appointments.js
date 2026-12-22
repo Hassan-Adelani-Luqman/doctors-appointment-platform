@@ -6,6 +6,7 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 import { createVideoSession } from "@/lib/video";
+import { getVerifiedDoctor } from "@/lib/doctors";
 import { format } from "date-fns";
 import { TZDate } from "@date-fns/tz";
 
@@ -167,48 +168,24 @@ export async function bookAppointment(formData) {
 }
 
 /**
- * Get doctor by ID
- */
-export async function getDoctorById(doctorId) {
-  try {
-    const doctor = await db.user.findUnique({
-      where: {
-        id: doctorId,
-        role: "DOCTOR",
-        verificationStatus: "VERIFIED",
-      },
-    });
-
-    if (!doctor) {
-      throw new Error("Doctor not found");
-    }
-
-    return { doctor };
-  } catch (error) {
-    console.error("Failed to fetch doctor:", error);
-    throw new Error("Failed to fetch doctor details");
-  }
-}
-
-/**
  * Get available time slots for booking for the next 4 days
  */
 export async function getAvailableTimeSlots(doctorId) {
   try {
     // Validate doctor existence and verification
-    const doctor = await db.user.findUnique({
-      where: {
-        id: doctorId,
-        role: "DOCTOR",
-        verificationStatus: "VERIFIED",
-      },
-    });
+    const doctor = await getVerifiedDoctor(doctorId);
 
     if (!doctor) {
       throw new Error("Doctor not found or not verified");
     }
 
-    return { days: await buildAvailableDays(doctor) };
+    try {
+      return { days: await buildAvailableDays(doctor) };
+    } catch (error) {
+      // A doctor who has not set their hours yet simply has no slots
+      if (error instanceof ActionError) return { days: [] };
+      throw error;
+    }
   } catch (error) {
     console.error("Failed to fetch available slots:", error);
     throw new Error("Failed to fetch available time slots: " + error.message);
