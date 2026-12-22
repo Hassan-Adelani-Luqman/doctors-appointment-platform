@@ -18,3 +18,12 @@ export const getVerifiedDoctor = cache(async (doctorId: unknown) => {
     },
   });
 });
+
+/** The doctor's time zone, from their availability; UTC if not set. */
+export async function doctorTimeZone(doctorId: string): Promise<string> {
+  const availability = await db.availability.findFirst({
+    where: { doctorId },
+    select: { timeZone: true },
+  });
+  return availability?.timeZone || "UTC";
+}

@@ -12,7 +12,9 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 import { createVideoSession } from "@/lib/video";
-import { getVerifiedDoctor } from "@/lib/doctors";
+import { doctorTimeZone, getVerifiedDoctor } from "@/lib/doctors";
+import { queueEmails } from "@/lib/email";
+import { appointmentBookedEmails } from "@/lib/notifications";
 import { format } from "date-fns";
 import { TZDate } from "@date-fns/tz";
 
@@ -174,6 +176,15 @@ export async function bookAppointment(formData: FormData) {
         },
       });
     });
+
+    queueEmails(
+      appointmentBookedEmails(
+        appointment,
+        patient,
+        doctor,
+        await doctorTimeZone(doctor.id)
+      )
+    );
 
     revalidatePath("/appointments");
     return { success: true, appointment: appointment };

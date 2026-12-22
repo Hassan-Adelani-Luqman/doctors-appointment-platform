@@ -12,6 +12,9 @@ export const asUser = (id, fn, plan) =>
 export const asClerkUser = (clerkUser, fn) =>
   session.run({ userId: clerkUser.id, clerkUser }, fn);
 
+/** Emails queued by the code under test (the mock records them). */
+export const sentEmails = [];
+
 /** Controls and records the mocked Vonage client. */
 export const vonage = {
   fail: false,
@@ -80,6 +83,7 @@ export async function resetDb() {
   vonage.fail = false;
   vonage.lastTokenOpts = null;
   vonage.barrier = null;
+  sentEmails.length = 0;
 }
 
 export const mkUser = (id, role, extra = {}) =>

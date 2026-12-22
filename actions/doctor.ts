@@ -11,6 +11,9 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 import { cancelAndRefund } from "@/lib/appointments";
+import { doctorTimeZone } from "@/lib/doctors";
+import { queueEmails } from "@/lib/email";
+import { appointmentCancelledEmail } from "@/lib/notifications";
 
 const MAX_NOTES_LENGTH = 5000;
 const RECENT_COMPLETED_LIMIT = 50;
@@ -251,6 +254,27 @@ export async function cancelAppointment(formData: FormData) {
     if (!cancelled) {
       throw new ActionError("Only scheduled appointments can be cancelled");
     }
+
+    // Tell the other party
+    queueEmails([
+      isPatient
+        ? appointmentCancelledEmail(
+            appointment,
+            appointment.doctor,
+            "DOCTOR",
+            appointment.patient,
+            await doctorTimeZone(appointment.doctorId),
+            "by the patient"
+          )
+        : appointmentCancelledEmail(
+            appointment,
+            appointment.patient,
+            "PATIENT",
+            appointment.doctor,
+            await doctorTimeZone(appointment.doctorId),
+            "by the doctor"
+          ),
+    ]);
 
     // Determine which path to revalidate based on user role
     if (user.role === "DOCTOR") {

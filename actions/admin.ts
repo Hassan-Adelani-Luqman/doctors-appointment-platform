@@ -5,6 +5,13 @@ import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { cancelAndRefund } from "@/lib/appointments";
+import { doctorTimeZone } from "@/lib/doctors";
+import { queueEmails } from "@/lib/email";
+import {
+  appointmentCancelledEmail,
+  doctorReviewedEmail,
+  doctorSuspendedEmail,
+} from "@/lib/notifications";
 
 /**
  * Verifies if current user has admin role
@@ -111,6 +118,12 @@ export async function updateDoctorStatus(formData: FormData) {
       throw new ActionError("Doctor not found or already reviewed");
     }
 
+    const doctor = await db.user.findUnique({
+      where: { id: doctorId },
+      select: { name: true, email: true },
+    });
+    if (doctor) queueEmails([doctorReviewedEmail(doctor, status)]);
+
     revalidatePath("/admin");
     return { success: true };
   } catch (error) {
@@ -137,7 +150,7 @@ export async function updateDoctorActiveStatus(formData: FormData) {
     let cancelledAppointments = 0;
 
     if (suspend) {
-      cancelledAppointments = await db.$transaction(
+      const cancelled = await db.$transaction(
         async (tx) => {
           // Lock the doctor's row: bookings take the same lock and re-check
           // the status, so none can be created while this runs
@@ -163,16 +176,43 @@ export async function updateDoctorActiveStatus(formData: FormData) {
               doctorId,
               status: "SCHEDULED",
             },
+            include: {
+              patient: { select: { name: true, email: true } },
+            },
           });
 
-          let cancelled = 0;
+          const cancelled = [];
           for (const appointment of scheduled) {
-            if (await cancelAndRefund(tx, appointment)) cancelled++;
+            if (await cancelAndRefund(tx, appointment)) cancelled.push(appointment);
           }
           return cancelled;
         },
         { timeout: 30000 }
       );
+
+      cancelledAppointments = cancelled.length;
+
+      // Tell the doctor and every patient whose appointment was cancelled
+      const doctor = await db.user.findUnique({
+        where: { id: doctorId },
+        select: { name: true, email: true },
+      });
+      if (doctor) {
+        const timeZone = await doctorTimeZone(doctorId);
+        queueEmails([
+          doctorSuspendedEmail(doctor, cancelled.length),
+          ...cancelled.map((appointment) =>
+            appointmentCancelledEmail(
+              appointment,
+              appointment.patient,
+              "PATIENT",
+              doctor,
+              timeZone,
+              "because the doctor is no longer available"
+            )
+          ),
+        ]);
+      }
     } else {
       const { count } = await db.user.updateMany({
         where: {

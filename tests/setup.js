@@ -56,3 +56,13 @@ vi.mock("@clerk/nextjs/webhooks", () => ({
     return request.json();
   },
 }));
+
+// Emails are recorded instead of sent; see sentEmails in helpers.js
+vi.mock("@/lib/email", async (importOriginal) => {
+  const actual = await importOriginal();
+  const { sentEmails } = await import("./helpers.js");
+  return {
+    ...actual,
+    queueEmails: (emails) => sentEmails.push(...emails),
+  };
+});
