@@ -5,18 +5,9 @@ import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
-import { Vonage } from "@vonage/server-sdk";
+import { createVideoSession } from "@/lib/video";
 import { format } from "date-fns";
 import { TZDate } from "@date-fns/tz";
-import { Auth } from "@vonage/auth";
-
-// Initialize Vonage Video API client
-const credentials = new Auth({
-  applicationId: process.env.NEXT_PUBLIC_VONAGE_APPLICATION_ID,
-  privateKey: process.env.VONAGE_PRIVATE_KEY,
-});
-const options = {};
-const vonage = new Vonage(credentials, options);
 
 const MAX_DESCRIPTION_LENGTH = 1000;
 
@@ -172,119 +163,6 @@ export async function bookAppointment(formData) {
     return { success: true, appointment: appointment };
   } catch (error) {
     return actionError(error, "Failed to book appointment");
-  }
-}
-
-/**
- * Generate a Vonage Video API session
- */
-async function createVideoSession() {
-  try {
-    const session = await vonage.video.createSession({ mediaMode: "routed" });
-    return session.sessionId;
-  } catch (error) {
-    throw new Error("Failed to create video session: " + error.message);
-  }
-}
-
-/**
- * Generate a token for a video session
- * This will be called when either doctor or patient is about to join the call
- */
-export async function generateVideoToken(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
-  try {
-    const user = await db.user.findUnique({
-      where: {
-        clerkUserId: userId,
-      },
-    });
-
-    if (!user) {
-      throw new Error("User not found");
-    }
-
-    const appointmentId = formData.get("appointmentId");
-
-    if (!appointmentId) {
-      throw new Error("Appointment ID is required");
-    }
-
-    // Find the appointment and verify the user is part of it
-    const appointment = await db.appointment.findUnique({
-      where: {
-        id: appointmentId,
-      },
-    });
-
-    if (!appointment) {
-      throw new Error("Appointment not found");
-    }
-
-    // Verify the user is either the doctor or the patient for this appointment
-    if (appointment.doctorId !== user.id && appointment.patientId !== user.id) {
-      throw new Error("You are not authorized to join this call");
-    }
-
-    // Verify the appointment is scheduled
-    if (appointment.status !== "SCHEDULED") {
-      throw new Error("This appointment is not currently scheduled");
-    }
-
-    // Verify the appointment is within a valid time range (e.g., starting 5 minutes before scheduled time)
-    const now = new Date();
-    const appointmentTime = new Date(appointment.startTime);
-    const timeDifference = (appointmentTime - now) / (1000 * 60); // difference in minutes
-
-    if (timeDifference > 30) {
-      throw new Error(
-        "The call will be available 30 minutes before the scheduled time"
-      );
-    }
-
-    // Generate a token for the video session
-    // Token expires 2 hours after the appointment start time
-    const appointmentEndTime = new Date(appointment.endTime);
-    const expirationTime =
-      Math.floor(appointmentEndTime.getTime() / 1000) + 60 * 60; // 1 hour after end time
-
-    // Use user's name and role as connection data
-    const connectionData = JSON.stringify({
-      name: user.name,
-      role: user.role,
-      userId: user.id,
-    });
-
-    // Generate the token with appropriate role and expiration
-    const token = vonage.video.generateClientToken(appointment.videoSessionId, {
-      role: "publisher", // Both doctor and patient can publish streams
-      expireTime: expirationTime,
-      data: connectionData,
-    });
-
-    // Update the appointment with the token
-    await db.appointment.update({
-      where: {
-        id: appointmentId,
-      },
-      data: {
-        videoSessionToken: token,
-      },
-    });
-
-    return {
-      success: true,
-      videoSessionId: appointment.videoSessionId,
-      token: token,
-    };
-  } catch (error) {
-    console.error("Failed to generate video token:", error);
-    throw new Error("Failed to generate video token:" + error.message);
   }
 }
 
