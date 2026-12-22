@@ -98,9 +98,11 @@ pnpm install
 # Apply migrations
 npx prisma migrate deploy
 
-# (Optional) Add demo doctors, and make your account an admin.
-# Sign in to the app once first, then:
-ADMIN_EMAIL=you@example.com npx prisma db seed
+# (Optional) Add demo doctors
+npx prisma db seed
+
+# Make your account an admin (sign in to the app once first)
+npm run make-admin -- you@example.com
 ```
 
 The seed creates six fictional, verified doctors with daily hours so you can
@@ -145,12 +147,11 @@ GitHub Actions runs lint, the type check, the tests (in two server time
 zones), a migrations-vs-schema check and a production build on every push
 to `main` and every pull request.
 
-### Build for Production
+### Deploying
 
-```bash
-npm run build
-npm start
-```
+The app is set up for Vercel: migrations are applied on production deploys,
+and [DEPLOYMENT.md](DEPLOYMENT.md) walks through the database, Clerk, Vonage,
+email and environment variables step by step.
 
 ## 📁 Project Structure
 
@@ -178,8 +179,10 @@ doctors-appointment-platform/
 │   ├── schema.prisma
 │   ├── migrations/
 │   └── seed.mjs                  # Demo data
+├── scripts/                      # Vercel build (with migrations), make-admin
 ├── tests/                        # Vitest integration tests
 ├── .github/workflows/ci.yml      # CI
+├── vercel.json                   # Vercel build settings
 └── middleware.ts                 # Clerk auth middleware
 ```
 

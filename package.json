@@ -10,7 +10,9 @@
     "postinstall": "prisma generate",
     "test": "vitest run",
     "test:db": "docker run --rm -d --name medimeet-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=medimeet_test -p 55432:5432 postgres:16-alpine",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "vercel-build": "node scripts/vercel-build.mjs",
+    "make-admin": "node scripts/make-admin.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.39.12",
@@ -61,5 +63,8 @@
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

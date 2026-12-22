@@ -3,8 +3,8 @@
 // - Six verified demo doctors with daily hours, so the doctor listing and
 //   booking flow can be tried straight away. They are fictional and cannot
 //   sign in, so nobody will join their video calls.
-// - Optionally makes an existing user an admin: set ADMIN_EMAIL to the email
-//   of an account that has signed in at least once.
+//
+// To make your account an admin, use `npm run make-admin -- you@example.com`.
 //
 // Safe to run repeatedly: demo doctors are updated, not duplicated.
 import { PrismaClient } from "@prisma/client";
@@ -66,30 +66,8 @@ async function seedDoctors() {
   console.log(`Seeded ${DEMO_DOCTORS.length} demo doctors.`);
 }
 
-async function promoteAdmin(email) {
-  const user = await db.user.findUnique({ where: { email } });
-
-  if (!user) {
-    console.warn(`No user with email ${email}. Sign in once, then seed again.`);
-    return;
-  }
-
-  if (user.role !== "UNASSIGNED" && user.role !== "ADMIN") {
-    console.warn(
-      `${email} is already a ${user.role.toLowerCase()}; use a separate account as admin.`
-    );
-    return;
-  }
-
-  await db.user.update({ where: { id: user.id }, data: { role: "ADMIN" } });
-  console.log(`${email} is now an admin.`);
-}
-
 try {
   await seedDoctors();
-  if (process.env.ADMIN_EMAIL) {
-    await promoteAdmin(process.env.ADMIN_EMAIL.trim());
-  }
 } finally {
   await db.$disconnect();
 }

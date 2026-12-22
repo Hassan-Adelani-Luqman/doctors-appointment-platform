@@ -9,7 +9,9 @@ import { db } from "@/lib/prisma";
 const vonage = new Vonage(
   new Auth({
     applicationId: process.env.NEXT_PUBLIC_VONAGE_APPLICATION_ID,
-    privateKey: process.env.VONAGE_PRIVATE_KEY,
+    // Hosting dashboards often store the key on one line with literal "\n"
+    // escapes; turn those back into newlines
+    privateKey: process.env.VONAGE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
   }),
   {}
 );

@@ -10,9 +10,18 @@ type Slot = { startTime: Date; endTime: Date };
 
 const SIGN_OFF = "\n\nThe MediMeet team";
 
-/** A link into the app, or nothing if NEXT_PUBLIC_APP_URL is not set. */
+/** The app's public URL: NEXT_PUBLIC_APP_URL, else Vercel's production URL. */
+function appUrl(): string | undefined {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  if (configured) return configured;
+
+  const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return vercelHost ? `https://${vercelHost}` : undefined;
+}
+
+/** A link into the app, or nothing if its URL is unknown. */
 function link(label: string, path: string): string {
-  const base = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  const base = appUrl();
   return base ? `\n\n${label}: ${base}${path}` : "";
 }
 

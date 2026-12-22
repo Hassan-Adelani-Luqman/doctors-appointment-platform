@@ -73,6 +73,19 @@ describe("notification emails", () => {
     expect(sentEmails[0].subject).toMatch(/needs changes/);
   });
 
+  it("links to the Vercel production URL when no app URL is set", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "medimeet.example");
+    await mkUser("applicant", "DOCTOR", { verificationStatus: "PENDING" });
+
+    await asUser("adm", () =>
+      updateDoctorStatus(fd({ doctorId: "applicant", status: "VERIFIED" }))
+    );
+    vi.unstubAllEnvs();
+
+    expect(sentEmails[0].text).toMatch("https://medimeet.example/doctor");
+  });
+
   it("tells a suspended doctor and their patients", async () => {
     await mkPatient("p2", 0);
     await mkAppointment("p1", "doc", 24 * 60);
