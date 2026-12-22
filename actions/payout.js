@@ -5,6 +5,8 @@ import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import z from "zod";
+import { TZDate } from "@date-fns/tz";
+import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 
 const CREDIT_VALUE = 10; // $10 per credit total
 const PLATFORM_FEE_PER_CREDIT = 2; // $2 platform fee
@@ -154,37 +156,50 @@ export async function getDoctorEarnings() {
       throw new Error("Doctor not found");
     }
 
-    // Get all completed appointments for this doctor
-    const completedAppointments = await db.appointment.findMany({
-      where: {
-        doctorId: doctor.id,
-        status: "COMPLETED",
-      },
+    // Month boundaries follow the doctor's own time zone (from their
+    // availability), so "this month" matches the doctor's calendar
+    const availability = await db.availability.findFirst({
+      where: { doctorId: doctor.id },
+      select: { timeZone: true },
     });
+    const timeZone = availability?.timeZone || "UTC";
+    const now = new TZDate(Date.now(), timeZone);
+    const monthStart = new TZDate(now.getFullYear(), now.getMonth(), 1, timeZone);
 
-    // Calculate this month's completed appointments
-    const currentMonth = new Date();
-    currentMonth.setDate(1);
-    currentMonth.setHours(0, 0, 0, 0);
+    // Earnings are counted from completed appointments (the doctor is paid
+    // on completion), so they do not drop when credits are paid out.
+    // Appointments are dated by when they took place.
+    const completed = { doctorId: doctor.id, status: "COMPLETED" };
+    const [completedCount, thisMonthCount, firstCompleted] = await Promise.all([
+      db.appointment.count({ where: completed }),
+      db.appointment.count({
+        where: { ...completed, endTime: { gte: new Date(monthStart.getTime()) } },
+      }),
+      db.appointment.findFirst({
+        where: completed,
+        orderBy: { endTime: "asc" },
+        select: { endTime: true },
+      }),
+    ]);
 
-    const thisMonthAppointments = completedAppointments.filter(
-      (appointment) => new Date(appointment.createdAt) >= currentMonth
-    );
+    const earningsPerAppointment =
+      APPOINTMENT_CREDIT_COST * DOCTOR_EARNINGS_PER_CREDIT;
+    const totalEarnings = completedCount * earningsPerAppointment;
+    const thisMonthEarnings = thisMonthCount * earningsPerAppointment;
 
-    // Use doctor's actual credits from the user model
-    const totalEarnings = doctor.credits * DOCTOR_EARNINGS_PER_CREDIT; // $8 per credit to doctor
+    // Average over the months since the first completed appointment,
+    // counting both the first and the current month
+    let averageEarningsPerMonth = 0;
+    if (firstCompleted) {
+      const first = new TZDate(firstCompleted.endTime, timeZone);
+      const months =
+        (now.getFullYear() - first.getFullYear()) * 12 +
+        (now.getMonth() - first.getMonth()) +
+        1;
+      averageEarningsPerMonth = totalEarnings / Math.max(1, months);
+    }
 
-    // Calculate this month's earnings (2 credits per appointment * $8 per credit)
-    const thisMonthEarnings =
-      thisMonthAppointments.length * 2 * DOCTOR_EARNINGS_PER_CREDIT;
-
-    // Simple average per month calculation
-    const averageEarningsPerMonth =
-      totalEarnings > 0
-        ? totalEarnings / Math.max(1, new Date().getMonth() + 1)
-        : 0;
-
-    // Get current credit balance for payout calculations
+    // Current credit balance for payout calculations
     const availableCredits = doctor.credits;
     const availablePayout = availableCredits * DOCTOR_EARNINGS_PER_CREDIT;
 
@@ -192,7 +207,7 @@ export async function getDoctorEarnings() {
       earnings: {
         totalEarnings,
         thisMonthEarnings,
-        completedAppointments: completedAppointments.length,
+        completedAppointments: completedCount,
         averageEarningsPerMonth,
         availableCredits,
         availablePayout,

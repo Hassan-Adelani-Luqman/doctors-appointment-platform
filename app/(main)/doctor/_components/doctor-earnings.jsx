@@ -34,6 +34,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
   const [paypalEmail, setPaypalEmail] = useState("");
 
   const {
+    totalEarnings = 0,
     thisMonthEarnings = 0,
     completedAppointments = 0,
     averageEarningsPerMonth = 0,
@@ -124,7 +125,9 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                 <p className="text-3xl font-bold text-white">
                   {completedAppointments}
                 </p>
-                <p className="text-xs text-muted-foreground">completed</p>
+                <p className="text-xs text-muted-foreground">
+                  completed • ${totalEarnings.toFixed(2)} earned in total
+                </p>
               </div>
               <div className="bg-emerald-900/20 p-3 rounded-full">
                 <Calendar className="h-6 w-6 text-emerald-400" />
