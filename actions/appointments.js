@@ -16,6 +16,8 @@ const credentials = new Auth({
 const options = {};
 const vonage = new Vonage(credentials, options);
 
+const MAX_DESCRIPTION_LENGTH = 1000;
+
 /**
  * Book a new appointment with a doctor
  */
@@ -41,13 +43,30 @@ export async function bookAppointment(formData) {
 
     // Parse form data
     const doctorId = formData.get("doctorId");
-    const startTime = new Date(formData.get("startTime"));
-    const endTime = new Date(formData.get("endTime"));
+    const rawStart = formData.get("startTime");
+    const rawEnd = formData.get("endTime");
+    const startTime = new Date(rawStart);
+    const endTime = new Date(rawEnd);
     const patientDescription = formData.get("description") || null;
 
-    // Validate input
-    if (!doctorId || !startTime || !endTime) {
+    // Validate input (note: an invalid Date object is truthy, so check NaN)
+    if (
+      !doctorId ||
+      !rawStart ||
+      !rawEnd ||
+      isNaN(startTime.getTime()) ||
+      isNaN(endTime.getTime())
+    ) {
       throw new Error("Doctor, start time, and end time are required");
+    }
+
+    if (
+      patientDescription &&
+      patientDescription.length > MAX_DESCRIPTION_LENGTH
+    ) {
+      throw new Error(
+        `Description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters`
+      );
     }
 
     // Check if the doctor exists and is verified
@@ -61,6 +80,21 @@ export async function bookAppointment(formData) {
 
     if (!doctor) {
       throw new Error("Doctor not found or not verified");
+    }
+
+    // The requested slot must be one the server itself offers: in the future,
+    // 30 minutes long, inside the doctor's availability, and not already booked.
+    const availableDays = await buildAvailableDays(doctor);
+    const isOfferedSlot = availableDays.some((day) =>
+      day.slots.some(
+        (slot) =>
+          slot.startTime === startTime.toISOString() &&
+          slot.endTime === endTime.toISOString()
+      )
+    );
+
+    if (!isOfferedSlot) {
+      throw new Error("This time slot is not available");
     }
 
     // Check if the patient has enough credits (2 credits per appointment)
@@ -298,112 +332,122 @@ export async function getAvailableTimeSlots(doctorId) {
       throw new Error("Doctor not found or not verified");
     }
 
-    // Fetch a single availability record
-    const availability = await db.availability.findFirst({
-      where: {
-        doctorId: doctor.id,
-        status: "AVAILABLE",
-      },
-    });
-
-    if (!availability) {
-      throw new Error("No availability set by doctor");
-    }
-
-    // Get the next 4 days
-    const now = new Date();
-    const days = [now, addDays(now, 1), addDays(now, 2), addDays(now, 3)];
-
-    // Fetch existing appointments for the doctor over the next 4 days
-    const lastDay = endOfDay(days[3]);
-    const existingAppointments = await db.appointment.findMany({
-      where: {
-        doctorId: doctor.id,
-        status: "SCHEDULED",
-        startTime: {
-          lte: lastDay,
-        },
-      },
-    });
-
-    const availableSlotsByDay = {};
-
-    // For each of the next 4 days, generate available slots
-    for (const day of days) {
-      const dayString = format(day, "yyyy-MM-dd");
-      availableSlotsByDay[dayString] = [];
-
-      // Create a copy of the availability start/end times for this day
-      const availabilityStart = new Date(availability.startTime);
-      const availabilityEnd = new Date(availability.endTime);
-
-      // Set the day to the current day we're processing
-      availabilityStart.setFullYear(
-        day.getFullYear(),
-        day.getMonth(),
-        day.getDate()
-      );
-      availabilityEnd.setFullYear(
-        day.getFullYear(),
-        day.getMonth(),
-        day.getDate()
-      );
-
-      let current = new Date(availabilityStart);
-      const end = new Date(availabilityEnd);
-
-      while (
-        isBefore(addMinutes(current, 30), end) ||
-        +addMinutes(current, 30) === +end
-      ) {
-        const next = addMinutes(current, 30);
-
-        // Skip past slots
-        if (isBefore(current, now)) {
-          current = next;
-          continue;
-        }
-
-        const overlaps = existingAppointments.some((appointment) => {
-          const aStart = new Date(appointment.startTime);
-          const aEnd = new Date(appointment.endTime);
-
-          return (
-            (current >= aStart && current < aEnd) ||
-            (next > aStart && next <= aEnd) ||
-            (current <= aStart && next >= aEnd)
-          );
-        });
-
-        if (!overlaps) {
-          availableSlotsByDay[dayString].push({
-            startTime: current.toISOString(),
-            endTime: next.toISOString(),
-            formatted: `${format(current, "h:mm a")} - ${format(
-              next,
-              "h:mm a"
-            )}`,
-            day: format(current, "EEEE, MMMM d"),
-          });
-        }
-
-        current = next;
-      }
-    }
-
-    // Convert to array of slots grouped by day for easier consumption by the UI
-    const result = Object.entries(availableSlotsByDay).map(([date, slots]) => ({
-      date,
-      displayDate:
-        slots.length > 0
-          ? slots[0].day
-          : format(new Date(date), "EEEE, MMMM d"),
-      slots,
-    }));
-
-    return { days: result };
+    return { days: await buildAvailableDays(doctor) };
   } catch (error) {
     console.error("Failed to fetch available slots:", error);
     throw new Error("Failed to fetch available time slots: " + error.message);
   }
+}
+
+/**
+ * Build the bookable 30-minute slots for a verified doctor over the next 4 days.
+ * Used both to show slots and to validate bookings, so a booking can only
+ * succeed for a slot the server would actually offer. Not exported, so it is
+ * not callable as a server action.
+ */
+async function buildAvailableDays(doctor) {
+  // Fetch a single availability record
+  const availability = await db.availability.findFirst({
+    where: {
+      doctorId: doctor.id,
+      status: "AVAILABLE",
+    },
+  });
+
+  if (!availability) {
+    throw new Error("No availability set by doctor");
+  }
+
+  // Get the next 4 days
+  const now = new Date();
+  const days = [now, addDays(now, 1), addDays(now, 2), addDays(now, 3)];
+
+  // Fetch existing appointments for the doctor over the next 4 days
+  const lastDay = endOfDay(days[3]);
+  const existingAppointments = await db.appointment.findMany({
+    where: {
+      doctorId: doctor.id,
+      status: "SCHEDULED",
+      startTime: {
+        lte: lastDay,
+      },
+    },
+  });
+
+  const availableSlotsByDay = {};
+
+  // For each of the next 4 days, generate available slots
+  for (const day of days) {
+    const dayString = format(day, "yyyy-MM-dd");
+    availableSlotsByDay[dayString] = [];
+
+    // Create a copy of the availability start/end times for this day
+    const availabilityStart = new Date(availability.startTime);
+    const availabilityEnd = new Date(availability.endTime);
+
+    // Set the day to the current day we're processing
+    availabilityStart.setFullYear(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate()
+    );
+    availabilityEnd.setFullYear(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate()
+    );
+
+    let current = new Date(availabilityStart);
+    const end = new Date(availabilityEnd);
+
+    while (
+      isBefore(addMinutes(current, 30), end) ||
+      +addMinutes(current, 30) === +end
+    ) {
+      const next = addMinutes(current, 30);
+
+      // Skip past slots
+      if (isBefore(current, now)) {
+        current = next;
+        continue;
+      }
+
+      const overlaps = existingAppointments.some((appointment) => {
+        const aStart = new Date(appointment.startTime);
+        const aEnd = new Date(appointment.endTime);
+
+        return (
+          (current >= aStart && current < aEnd) ||
+          (next > aStart && next <= aEnd) ||
+          (current <= aStart && next >= aEnd)
+        );
+      });
+
+      if (!overlaps) {
+        availableSlotsByDay[dayString].push({
+          startTime: current.toISOString(),
+          endTime: next.toISOString(),
+          formatted: `${format(current, "h:mm a")} - ${format(
+            next,
+            "h:mm a"
+          )}`,
+          day: format(current, "EEEE, MMMM d"),
+        });
+      }
+
+      current = next;
+    }
+  }
+
+  // Convert to array of slots grouped by day for easier consumption by the UI
+  const result = Object.entries(availableSlotsByDay).map(([date, slots]) => ({
+    date,
+    displayDate:
+      slots.length > 0
+        ? slots[0].day
+        : format(new Date(date), "EEEE, MMMM d"),
+    slots,
+  }));
+
+  return result;
 }
