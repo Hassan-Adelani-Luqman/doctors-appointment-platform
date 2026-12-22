@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError } from "@/lib/action-result";
+import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 
@@ -86,21 +86,28 @@ export async function updateDoctorStatus(formData) {
     const isAdmin = await verifyAdmin();
     if (!isAdmin) throw new ActionError("Unauthorized");
 
-    const doctorId = formData.get("doctorId");
-    const status = formData.get("status");
+    const doctorId = formString(formData, "doctorId");
+    const status = formString(formData, "status");
 
     if (!doctorId || !["VERIFIED", "REJECTED"].includes(status)) {
       throw new ActionError("Invalid input");
     }
 
-    await db.user.update({
+    // Only doctors awaiting review can be approved or rejected
+    const { count } = await db.user.updateMany({
       where: {
         id: doctorId,
+        role: "DOCTOR",
+        verificationStatus: "PENDING",
       },
       data: {
         verificationStatus: status,
       },
     });
+
+    if (count === 0) {
+      throw new ActionError("Doctor not found or already reviewed");
+    }
 
     revalidatePath("/admin");
     return { success: true };
@@ -117,8 +124,8 @@ export async function updateDoctorActiveStatus(formData) {
     const isAdmin = await verifyAdmin();
     if (!isAdmin) throw new ActionError("Unauthorized");
 
-    const doctorId = formData.get("doctorId");
-    const suspend = formData.get("suspend") === "true";
+    const doctorId = formString(formData, "doctorId");
+    const suspend = formString(formData, "suspend") === "true";
 
     if (!doctorId) {
       throw new ActionError("Doctor ID is required");
@@ -126,14 +133,20 @@ export async function updateDoctorActiveStatus(formData) {
 
     const status = suspend ? "PENDING" : "VERIFIED";
 
-    await db.user.update({
+    // Only act on doctor accounts
+    const { count } = await db.user.updateMany({
       where: {
         id: doctorId,
+        role: "DOCTOR",
       },
       data: {
         verificationStatus: status,
       },
     });
+
+    if (count === 0) {
+      throw new ActionError("Doctor not found");
+    }
 
     revalidatePath("/admin");
     return { success: true };
@@ -185,7 +198,7 @@ export async function approvePayout(formData) {
     const isAdmin = await verifyAdmin();
     if (!isAdmin) throw new ActionError("Unauthorized");
 
-    const payoutId = formData.get("payoutId");
+    const payoutId = formString(formData, "payoutId");
 
     if (!payoutId) {
       throw new ActionError("Payout ID is required");
@@ -197,32 +210,18 @@ export async function approvePayout(formData) {
       where: { clerkUserId: userId },
     });
 
-    // Find the payout request
-    const payout = await db.payout.findUnique({
-      where: {
-        id: payoutId,
-        status: "PROCESSING",
-      },
-      include: {
-        doctor: true,
-      },
-    });
-
-    if (!payout) {
-      throw new ActionError("Payout request not found or already processed");
-    }
-
-    // Check if doctor has enough credits
-    if (payout.doctor.credits < payout.credits) {
-      throw new ActionError("Doctor doesn't have enough credits for this payout");
-    }
-
-    // Process the payout in a transaction
+    // Process the payout atomically: both steps below are conditional, so
+    // two admins approving at once cannot deduct the credits twice
     await db.$transaction(async (tx) => {
-      // Update payout status to PROCESSED
-      await tx.payout.update({
+      const payout = await tx.payout.findUnique({
+        where: { id: payoutId },
+      });
+
+      // PROCESSING -> PROCESSED; matches no row if already processed
+      const { count } = await tx.payout.updateMany({
         where: {
           id: payoutId,
+          status: "PROCESSING",
         },
         data: {
           status: "PROCESSED",
@@ -231,10 +230,15 @@ export async function approvePayout(formData) {
         },
       });
 
-      // Deduct credits from doctor's account
-      await tx.user.update({
+      if (!payout || count === 0) {
+        throw new ActionError("Payout request not found or already processed");
+      }
+
+      // Deduct credits only if the doctor still has enough
+      const deducted = await tx.user.updateMany({
         where: {
           id: payout.doctorId,
+          credits: { gte: payout.credits },
         },
         data: {
           credits: {
@@ -242,6 +246,12 @@ export async function approvePayout(formData) {
           },
         },
       });
+
+      if (deducted.count === 0) {
+        throw new ActionError(
+          "Doctor doesn't have enough credits for this payout"
+        );
+      }
 
       // Create a transaction record for the deduction
       await tx.creditTransaction.create({

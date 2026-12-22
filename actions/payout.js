@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError } from "@/lib/action-result";
+import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import z from "zod";
@@ -37,7 +37,7 @@ export async function requestPayout(formData) {
       throw new ActionError("Only verified doctors can request payouts");
     }
 
-    const paypalEmail = formData.get("paypalEmail");
+    const paypalEmail = formString(formData, "paypalEmail");
 
     if (!paypalEmail) {
       throw new ActionError("PayPal email is required");
@@ -47,46 +47,45 @@ export async function requestPayout(formData) {
       throw new ActionError("Please enter a valid PayPal email");
     }
 
-    // Check if doctor has any pending payout requests
-    const existingPendingPayout = await db.payout.findFirst({
-      where: {
-        doctorId: doctor.id,
-        status: "PROCESSING",
-      },
-    });
+    const payout = await db.$transaction(async (tx) => {
+      // Lock the doctor's row so concurrent requests cannot both pass the
+      // "no pending payout" check, and read the balance under the lock
+      const [locked] = await tx.$queryRaw`
+        SELECT "credits" FROM "User" WHERE "id" = ${doctor.id} FOR UPDATE
+      `;
 
-    if (existingPendingPayout) {
-      throw new ActionError(
-        "You already have a pending payout request. Please wait for it to be processed."
-      );
-    }
+      // Check if doctor has any pending payout requests
+      const existingPendingPayout = await tx.payout.findFirst({
+        where: {
+          doctorId: doctor.id,
+          status: "PROCESSING",
+        },
+      });
 
-    // Get doctor's current credit balance
-    const creditCount = doctor.credits;
+      if (existingPendingPayout) {
+        throw new ActionError(
+          "You already have a pending payout request. Please wait for it to be processed."
+        );
+      }
 
-    if (creditCount === 0) {
-      throw new ActionError("No credits available for payout");
-    }
+      const creditCount = locked.credits;
 
-    if (creditCount < 1) {
-      throw new ActionError("Minimum 1 credit required for payout");
-    }
+      if (creditCount < 1) {
+        throw new ActionError("No credits available for payout");
+      }
 
-    const totalAmount = creditCount * CREDIT_VALUE;
-    const platformFee = creditCount * PLATFORM_FEE_PER_CREDIT;
-    const netAmount = creditCount * DOCTOR_EARNINGS_PER_CREDIT;
-
-    // Create payout request
-    const payout = await db.payout.create({
-      data: {
-        doctorId: doctor.id,
-        amount: totalAmount,
-        credits: creditCount,
-        platformFee,
-        netAmount,
-        paypalEmail,
-        status: "PROCESSING",
-      },
+      // Create payout request
+      return tx.payout.create({
+        data: {
+          doctorId: doctor.id,
+          amount: creditCount * CREDIT_VALUE,
+          credits: creditCount,
+          platformFee: creditCount * PLATFORM_FEE_PER_CREDIT,
+          netAmount: creditCount * DOCTOR_EARNINGS_PER_CREDIT,
+          paypalEmail,
+          status: "PROCESSING",
+        },
+      });
     });
 
     revalidatePath("/doctor");

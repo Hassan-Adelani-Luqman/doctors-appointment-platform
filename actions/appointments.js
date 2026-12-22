@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError } from "@/lib/action-result";
+import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
@@ -43,12 +43,12 @@ export async function bookAppointment(formData) {
     }
 
     // Parse form data
-    const doctorId = formData.get("doctorId");
-    const rawStart = formData.get("startTime");
-    const rawEnd = formData.get("endTime");
+    const doctorId = formString(formData, "doctorId");
+    const rawStart = formString(formData, "startTime");
+    const rawEnd = formString(formData, "endTime");
     const startTime = new Date(rawStart);
     const endTime = new Date(rawEnd);
-    const patientDescription = formData.get("description") || null;
+    const patientDescription = formString(formData, "description") || null;
 
     // Validate input (note: an invalid Date object is truthy, so check NaN)
     if (

@@ -1,10 +1,12 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError } from "@/lib/action-result";
+import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
+
+const MAX_NOTES_LENGTH = 5000;
 
 /**
  * Set doctor's availability slots
@@ -186,7 +188,7 @@ export async function cancelAppointment(formData) {
       throw new ActionError("User not found");
     }
 
-    const appointmentId = formData.get("appointmentId");
+    const appointmentId = formString(formData, "appointmentId");
 
     if (!appointmentId) {
       throw new ActionError("Appointment ID is required");
@@ -322,11 +324,17 @@ export async function addAppointmentNotes(formData) {
       throw new ActionError("Doctor not found");
     }
 
-    const appointmentId = formData.get("appointmentId");
-    const notes = formData.get("notes");
+    const appointmentId = formString(formData, "appointmentId");
+    const notes = formString(formData, "notes");
 
     if (!appointmentId || !notes) {
       throw new ActionError("Appointment ID and notes are required");
+    }
+
+    if (notes.length > MAX_NOTES_LENGTH) {
+      throw new ActionError(
+        `Notes cannot exceed ${MAX_NOTES_LENGTH} characters`
+      );
     }
 
     // Verify the appointment belongs to this doctor
@@ -380,7 +388,7 @@ export async function markAppointmentCompleted(formData) {
       throw new ActionError("Doctor not found");
     }
 
-    const appointmentId = formData.get("appointmentId");
+    const appointmentId = formString(formData, "appointmentId");
 
     if (!appointmentId) {
       throw new ActionError("Appointment ID is required");
