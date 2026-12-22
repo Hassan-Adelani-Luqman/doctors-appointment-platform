@@ -124,10 +124,10 @@ model Payout {
   id              String        @id @default(uuid())
   doctorId        String
   doctor          User          @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  amount          Float         // Total payout amount in USD
+  amountCents     Int           // Total payout amount in US cents
   credits         Int           // Number of credits being paid out
-  platformFee     Float         // Platform fee deducted (2 USD per credit)
-  netAmount       Float         // Amount doctor receives (8 USD per credit)
+  platformFeeCents Int          // Platform fee deducted, in cents (2 USD per credit)
+  netAmountCents  Int           // Amount doctor receives, in cents (8 USD per credit)
   paypalEmail     String        // Doctor's PayPal email for payout
   status          PayoutStatus  @default(PROCESSING)
   createdAt       DateTime      @default(now())

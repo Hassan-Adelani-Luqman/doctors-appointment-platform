@@ -12,6 +12,9 @@ const CREDIT_VALUE = 10; // $10 per credit total
 const PLATFORM_FEE_PER_CREDIT = 2; // $2 platform fee
 const DOCTOR_EARNINGS_PER_CREDIT = 8; // $8 to doctor
 
+// Payout amounts are stored as integer cents, never floats
+const CENTS_PER_DOLLAR = 100;
+
 /**
  * Request payout for all remaining credits
  */
@@ -80,10 +83,12 @@ export async function requestPayout(formData) {
       return tx.payout.create({
         data: {
           doctorId: doctor.id,
-          amount: creditCount * CREDIT_VALUE,
+          amountCents: creditCount * CREDIT_VALUE * CENTS_PER_DOLLAR,
           credits: creditCount,
-          platformFee: creditCount * PLATFORM_FEE_PER_CREDIT,
-          netAmount: creditCount * DOCTOR_EARNINGS_PER_CREDIT,
+          platformFeeCents:
+            creditCount * PLATFORM_FEE_PER_CREDIT * CENTS_PER_DOLLAR,
+          netAmountCents:
+            creditCount * DOCTOR_EARNINGS_PER_CREDIT * CENTS_PER_DOLLAR,
           paypalEmail,
           status: "PROCESSING",
         },

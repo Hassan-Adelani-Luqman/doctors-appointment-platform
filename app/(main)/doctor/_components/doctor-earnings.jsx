@@ -28,6 +28,7 @@ import { format } from "date-fns";
 import { requestPayout } from "@/actions/payout";
 import useFetch from "@/hooks/use-fetch";
 import { toast } from "sonner";
+import { centsToDollars } from "@/lib/utils";
 
 export function DoctorEarnings({ earnings, payouts = [] }) {
   const [showPayoutDialog, setShowPayoutDialog] = useState(false);
@@ -197,7 +198,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                   <div>
                     <p className="text-muted-foreground">Pending Amount</p>
                     <p className="text-white font-medium">
-                      ${pendingPayout.netAmount.toFixed(2)}
+                      ${centsToDollars(pendingPayout.netAmountCents)}
                     </p>
                   </div>
                   <div>
@@ -282,7 +283,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                       </p>
                       <p className="text-sm text-muted-foreground">
                         {payout.credits} credits • $
-                        {payout.netAmount.toFixed(2)}
+                        {centsToDollars(payout.netAmountCents)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {payout.paypalEmail}
