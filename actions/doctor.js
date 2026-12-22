@@ -8,6 +8,7 @@ import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 import { cancelAndRefund } from "@/lib/appointments";
 
 const MAX_NOTES_LENGTH = 5000;
+const RECENT_COMPLETED_LIMIT = 50;
 
 /** True if the value is an IANA time zone the runtime knows, e.g. "Africa/Lagos". */
 function isValidTimeZone(timeZone) {
@@ -124,7 +125,7 @@ export async function getDoctorAvailability() {
 }
 
 /**
- * Get doctor's upcoming appointments
+ * Get doctor's upcoming appointments and their most recent completed ones
  */
 
 export async function getDoctorAppointments() {
@@ -146,20 +147,28 @@ export async function getDoctorAppointments() {
       throw new Error("Doctor not found");
     }
 
-    const appointments = await db.appointment.findMany({
-      where: {
-        doctorId: doctor.id,
-        status: {
-          in: ["SCHEDULED"],
-        },
+    // Only the patient fields the dashboard shows
+    const include = {
+      patient: {
+        select: { id: true, name: true, email: true, imageUrl: true },
       },
-      include: {
-        patient: true,
-      },
-      orderBy: {
-        startTime: "asc",
-      },
-    });
+    };
+
+    const [upcoming, completed] = await Promise.all([
+      db.appointment.findMany({
+        where: { doctorId: doctor.id, status: "SCHEDULED" },
+        include,
+        orderBy: { startTime: "asc" },
+      }),
+      db.appointment.findMany({
+        where: { doctorId: doctor.id, status: "COMPLETED" },
+        include,
+        orderBy: { startTime: "desc" },
+        take: RECENT_COMPLETED_LIMIT,
+      }),
+    ]);
+
+    const appointments = [...upcoming, ...completed];
 
     return { appointments };
   } catch (error) {

@@ -34,11 +34,7 @@ import useFetch from "@/hooks/use-fetch";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
-export function AppointmentCard({
-  appointment,
-  userRole,
-  refetchAppointments,
-}) {
+export function AppointmentCard({ appointment, userRole }) {
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState(null); // 'cancel', 'notes', 'video', or 'complete'
   const [notes, setNotes] = useState(appointment.notes || "");
@@ -154,37 +150,25 @@ export function AppointmentCard({
     if (cancelData?.success) {
       toast.success("Appointment cancelled successfully");
       setOpen(false);
-      if (refetchAppointments) {
-        refetchAppointments();
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     }
-  }, [cancelData, refetchAppointments, router]);
+  }, [cancelData, router]);
 
   useEffect(() => {
     if (completeData?.success) {
       toast.success("Appointment marked as completed");
       setOpen(false);
-      if (refetchAppointments) {
-        refetchAppointments();
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     }
-  }, [completeData, refetchAppointments, router]);
+  }, [completeData, router]);
 
   useEffect(() => {
     if (notesData?.success) {
       toast.success("Notes saved successfully");
       setAction(null);
-      if (refetchAppointments) {
-        refetchAppointments();
-      } else {
-        router.refresh();
-      }
+      router.refresh();
     }
-  }, [notesData, refetchAppointments, router]);
+  }, [notesData, router]);
 
   // Determine if the video call can be joined. Mirrors the server-side rule
   // in lib/video.js: from 30 minutes before the start until 30 minutes after
