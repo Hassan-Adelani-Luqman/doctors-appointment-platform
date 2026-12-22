@@ -77,6 +77,7 @@ model Appointment {
   startTime         DateTime // Start time of appointment
   endTime           DateTime // End time of appointment
   status            AppointmentStatus @default(SCHEDULED)
+  doctorCredited    Boolean  @default(false) // Doctor has been paid the credits for this appointment
   notes             String?  @db.Text
   patientDescription String? @db.Text
     

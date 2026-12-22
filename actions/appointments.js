@@ -108,7 +108,8 @@ export async function bookAppointment(formData) {
     // session simply expires.
     const sessionId = await createVideoSession();
 
-    // Check availability, move credits and create the appointment atomically
+    // Check availability, take the patient's credits and create the
+    // appointment atomically
     const appointment = await db.$transaction(async (tx) => {
       // Lock the doctor's row so concurrent bookings for this doctor run one
       // at a time; the overlap check below then cannot race.
@@ -144,26 +145,13 @@ export async function bookAppointment(formData) {
         throw new ActionError("Insufficient credits to book an appointment");
       }
 
-      await tx.user.update({
-        where: { id: doctor.id },
+      // The doctor is paid when the appointment is completed, not now
+      await tx.creditTransaction.create({
         data: {
-          credits: { increment: APPOINTMENT_CREDIT_COST },
+          userId: patient.id,
+          amount: -APPOINTMENT_CREDIT_COST,
+          type: "APPOINTMENT_DEDUCTION",
         },
-      });
-
-      await tx.creditTransaction.createMany({
-        data: [
-          {
-            userId: patient.id,
-            amount: -APPOINTMENT_CREDIT_COST,
-            type: "APPOINTMENT_DEDUCTION",
-          },
-          {
-            userId: doctor.id,
-            amount: APPOINTMENT_CREDIT_COST,
-            type: "APPOINTMENT_DEDUCTION",
-          },
-        ],
       });
 
       return tx.appointment.create({

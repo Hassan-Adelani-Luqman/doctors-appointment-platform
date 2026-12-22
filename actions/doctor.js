@@ -229,6 +229,10 @@ export async function cancelAppointment(formData) {
       );
     }
 
+    // Appointments booked before doctors were paid on completion already
+    // credited the doctor at booking; those credits must be taken back
+    const doctorWasCredited = appointment.doctorCredited;
+
     // Perform cancellation in a transaction
     await db.$transaction(async (tx) => {
       // Conditionally flip SCHEDULED -> CANCELLED. If a concurrent request
@@ -238,9 +242,11 @@ export async function cancelAppointment(formData) {
         where: {
           id: appointmentId,
           status: "SCHEDULED",
+          doctorCredited: doctorWasCredited,
         },
         data: {
           status: "CANCELLED",
+          doctorCredited: false,
         },
       });
 
@@ -248,45 +254,35 @@ export async function cancelAppointment(formData) {
         throw new ActionError("Only scheduled appointments can be cancelled");
       }
 
-      // Refund the patient and take the credits back from the doctor.
-      // Doctor row is updated first to match the lock order used when
-      // booking (doctor, then patient) and avoid deadlocks.
+      const ledger = [
+        {
+          userId: appointment.patientId,
+          amount: APPOINTMENT_CREDIT_COST,
+          type: "APPOINTMENT_DEDUCTION",
+        },
+      ];
+
+      // Doctor row first, matching the booking lock order (doctor, then
+      // patient), to avoid deadlocks
+      if (doctorWasCredited) {
+        await tx.user.update({
+          where: { id: appointment.doctorId },
+          data: { credits: { decrement: APPOINTMENT_CREDIT_COST } },
+        });
+        ledger.push({
+          userId: appointment.doctorId,
+          amount: -APPOINTMENT_CREDIT_COST,
+          type: "APPOINTMENT_DEDUCTION",
+        });
+      }
+
+      // Refund the patient
       await tx.user.update({
-        where: {
-          id: appointment.doctorId,
-        },
-        data: {
-          credits: {
-            decrement: APPOINTMENT_CREDIT_COST,
-          },
-        },
+        where: { id: appointment.patientId },
+        data: { credits: { increment: APPOINTMENT_CREDIT_COST } },
       });
 
-      await tx.user.update({
-        where: {
-          id: appointment.patientId,
-        },
-        data: {
-          credits: {
-            increment: APPOINTMENT_CREDIT_COST,
-          },
-        },
-      });
-
-      await tx.creditTransaction.createMany({
-        data: [
-          {
-            userId: appointment.patientId,
-            amount: APPOINTMENT_CREDIT_COST,
-            type: "APPOINTMENT_DEDUCTION",
-          },
-          {
-            userId: appointment.doctorId,
-            amount: -APPOINTMENT_CREDIT_COST,
-            type: "APPOINTMENT_DEDUCTION",
-          },
-        ],
-      });
+      await tx.creditTransaction.createMany({ data: ledger });
     });
 
     // Determine which path to revalidate based on user role
@@ -424,14 +420,54 @@ export async function markAppointmentCompleted(formData) {
       );
     }
 
-    // Update the appointment status to COMPLETED
-    const updatedAppointment = await db.appointment.update({
-      where: {
-        id: appointmentId,
-      },
-      data: {
-        status: "COMPLETED",
-      },
+    // Mark completed and pay the doctor, atomically and exactly once
+    const updatedAppointment = await db.$transaction(async (tx) => {
+      // SCHEDULED -> COMPLETED; matches no row if a concurrent request
+      // already completed or cancelled it
+      const { count } = await tx.appointment.updateMany({
+        where: {
+          id: appointmentId,
+          doctorId: doctor.id,
+          status: "SCHEDULED",
+        },
+        data: {
+          status: "COMPLETED",
+        },
+      });
+
+      if (count === 0) {
+        throw new ActionError(
+          "Only scheduled appointments can be marked as completed"
+        );
+      }
+
+      // Pay the doctor unless they were already paid at booking (legacy)
+      const paid = await tx.appointment.updateMany({
+        where: {
+          id: appointmentId,
+          doctorCredited: false,
+        },
+        data: {
+          doctorCredited: true,
+        },
+      });
+
+      if (paid.count === 1) {
+        await tx.user.update({
+          where: { id: doctor.id },
+          data: { credits: { increment: APPOINTMENT_CREDIT_COST } },
+        });
+
+        await tx.creditTransaction.create({
+          data: {
+            userId: doctor.id,
+            amount: APPOINTMENT_CREDIT_COST,
+            type: "APPOINTMENT_DEDUCTION",
+          },
+        });
+      }
+
+      return tx.appointment.findUnique({ where: { id: appointmentId } });
     });
 
     revalidatePath("/doctor");
