@@ -211,17 +211,29 @@ export async function cancelAppointment(formData) {
       throw new Error("You are not authorized to cancel this appointment");
     }
 
+    // Only scheduled appointments can be cancelled (and refunded)
+    if (appointment.status !== "SCHEDULED") {
+      throw new Error("Only scheduled appointments can be cancelled");
+    }
+
     // Perform cancellation in a transaction
     await db.$transaction(async (tx) => {
-      // Update the appointment status to CANCELLED
-      await tx.appointment.update({
+      // Conditionally flip SCHEDULED -> CANCELLED. If a concurrent request
+      // already cancelled/completed it, no row matches and we abort, so the
+      // refund below can never be applied more than once.
+      const { count } = await tx.appointment.updateMany({
         where: {
           id: appointmentId,
+          status: "SCHEDULED",
         },
         data: {
           status: "CANCELLED",
         },
       });
+
+      if (count === 0) {
+        throw new Error("Only scheduled appointments can be cancelled");
+      }
 
       // Always refund credits to patient and deduct from doctor
       // Create credit transaction for patient (refund)
