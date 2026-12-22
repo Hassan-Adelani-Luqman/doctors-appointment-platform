@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Clock, Plus, Loader2, AlertCircle } from "lucide-react";
 import { format } from "date-fns";
+import { TZDate } from "@date-fns/tz";
 import { setAvailabilitySlots } from "@/actions/doctor";
 import useFetch from "@/hooks/use-fetch";
 import { toast } from "sonner";
@@ -55,8 +56,6 @@ export function AvailabilitySettings({ slots }) {
 
     const formData = new FormData();
 
-    const today = new Date().toISOString().split("T")[0];
-
     // Create date objects
     const startDate = createLocalDateFromTime(data.startTime);
     const endDate = createLocalDateFromTime(data.endTime);
@@ -69,6 +68,12 @@ export function AvailabilitySettings({ slots }) {
     // Add to form data
     formData.append("startTime", startDate.toISOString());
     formData.append("endTime", endDate.toISOString());
+    // The times above are in the browser's time zone; store it so slots are
+    // generated at these local times every day, whatever the server's zone
+    formData.append(
+      "timeZone",
+      Intl.DateTimeFormat().resolvedOptions().timeZone
+    );
 
     await submitSlots(formData);
   };
@@ -80,10 +85,11 @@ export function AvailabilitySettings({ slots }) {
     }
   }, [data]);
 
-  // Format time string for display
-  const formatTimeString = (dateString) => {
+  // Format a stored time as wall-clock time in the doctor's saved time zone
+  // (fixed zone, so server and client render the same text)
+  const formatTimeString = (dateString, timeZone = "UTC") => {
     try {
-      return format(new Date(dateString), "h:mm a");
+      return format(new TZDate(dateString, timeZone), "h:mm a");
     } catch (e) {
       return "Invalid time";
     }
@@ -126,11 +132,11 @@ export function AvailabilitySettings({ slots }) {
                       </div>
                       <div>
                         <p className="text-white font-medium">
-                          {formatTimeString(slot.startTime)} -{" "}
-                          {formatTimeString(slot.endTime)}
+                          {formatTimeString(slot.startTime, slot.timeZone)} -{" "}
+                          {formatTimeString(slot.endTime, slot.timeZone)}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {slot.appointment ? "Booked" : "Available"}
+                          Daily, {slot.timeZone} time
                         </p>
                       </div>
                     </div>

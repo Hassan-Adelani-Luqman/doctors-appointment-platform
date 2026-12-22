@@ -57,6 +57,7 @@ model Availability {
   doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   startTime DateTime
   endTime   DateTime
+  timeZone  String   @default("UTC") // Doctor's IANA time zone; start/end are wall-clock times in it
   status    SlotStatus @default(AVAILABLE)
   
   @@index([doctorId, startTime])

@@ -8,6 +8,16 @@ import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 
 const MAX_NOTES_LENGTH = 5000;
 
+/** True if the value is an IANA time zone the runtime knows, e.g. "Africa/Lagos". */
+function isValidTimeZone(timeZone) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Set doctor's availability slots
  */
@@ -32,11 +42,12 @@ export async function setAvailabilitySlots(formData) {
     }
 
     // Get form data
-    const startTime = formData.get("startTime");
-    const endTime = formData.get("endTime");
+    const startTime = new Date(formString(formData, "startTime"));
+    const endTime = new Date(formString(formData, "endTime"));
+    const timeZone = formString(formData, "timeZone") || "UTC";
 
     // Validate input
-    if (!startTime || !endTime) {
+    if (isNaN(startTime.getTime()) || isNaN(endTime.getTime())) {
       throw new ActionError("Start time and end time are required");
     }
 
@@ -44,39 +55,27 @@ export async function setAvailabilitySlots(formData) {
       throw new ActionError("Start time must be before end time");
     }
 
-    // Check if the doctor already has slots
-    const existingSlots = await db.availability.findMany({
-      where: {
-        doctorId: doctor.id,
-      },
-    });
-
-    // If slots exist, delete them all (we're replacing them)
-    if (existingSlots.length > 0) {
-      // Don't delete slots that already have appointments
-      const slotsWithNoAppointments = existingSlots.filter(
-        (slot) => !slot.appointment
-      );
-
-      if (slotsWithNoAppointments.length > 0) {
-        await db.availability.deleteMany({
-          where: {
-            id: {
-              in: slotsWithNoAppointments.map((slot) => slot.id),
-            },
-          },
-        });
-      }
+    if (!isValidTimeZone(timeZone)) {
+      throw new ActionError("Invalid time zone");
     }
 
-    // Create new availability slot
-    const newSlot = await db.availability.create({
-      data: {
-        doctorId: doctor.id,
-        startTime: new Date(startTime),
-        endTime: new Date(endTime),
-        status: "AVAILABLE",
-      },
+    // Replace the doctor's availability (one daily window per doctor)
+    const newSlot = await db.$transaction(async (tx) => {
+      await tx.availability.deleteMany({
+        where: {
+          doctorId: doctor.id,
+        },
+      });
+
+      return tx.availability.create({
+        data: {
+          doctorId: doctor.id,
+          startTime,
+          endTime,
+          timeZone,
+          status: "AVAILABLE",
+        },
+      });
     });
 
     revalidatePath("/doctor");

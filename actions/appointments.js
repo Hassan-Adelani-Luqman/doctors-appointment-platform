@@ -6,7 +6,8 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 import { Vonage } from "@vonage/server-sdk";
-import { addDays, addMinutes, format, isBefore, endOfDay } from "date-fns";
+import { format } from "date-fns";
+import { TZDate } from "@date-fns/tz";
 import { Auth } from "@vonage/auth";
 
 // Initialize Vonage Video API client
@@ -336,11 +337,18 @@ export async function getAvailableTimeSlots(doctorId) {
   }
 }
 
+const SLOT_MINUTES = 30;
+const BOOKING_WINDOW_DAYS = 4;
+
 /**
  * Build the bookable 30-minute slots for a verified doctor over the next 4 days.
  * Used both to show slots and to validate bookings, so a booking can only
  * succeed for a slot the server would actually offer. Not exported, so it is
  * not callable as a server action.
+ *
+ * The doctor's hours are interpreted as wall-clock times in the doctor's own
+ * time zone, so slots do not depend on the server's time zone and stay at the
+ * same local time across daylight-saving changes.
  */
 async function buildAvailableDays(doctor) {
   // Fetch a single availability record
@@ -355,96 +363,87 @@ async function buildAvailableDays(doctor) {
     throw new ActionError("No availability set by doctor");
   }
 
-  // Get the next 4 days
-  const now = new Date();
-  const days = [now, addDays(now, 1), addDays(now, 2), addDays(now, 3)];
+  const timeZone = availability.timeZone || "UTC";
 
-  // Fetch existing appointments for the doctor over the next 4 days
-  const lastDay = endOfDay(days[3]);
+  // Working hours as minutes after midnight, in the doctor's time zone
+  const toWallClockMinutes = (date) => {
+    const local = new TZDate(date, timeZone);
+    return local.getHours() * 60 + local.getMinutes();
+  };
+  const startMinutes = toWallClockMinutes(availability.startTime);
+  let endMinutes = toWallClockMinutes(availability.endTime);
+  if (endMinutes <= startMinutes) {
+    endMinutes += 24 * 60; // hours cross midnight
+  }
+
+  const now = new Date();
+  const today = new TZDate(now, timeZone);
+  const [year, month, date] = [
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+  ];
+
+  // Existing appointments that could overlap the booking window
+  const windowEnd = new TZDate(
+    year,
+    month,
+    date + BOOKING_WINDOW_DAYS + 1,
+    timeZone
+  );
   const existingAppointments = await db.appointment.findMany({
     where: {
       doctorId: doctor.id,
       status: "SCHEDULED",
-      startTime: {
-        lte: lastDay,
-      },
+      startTime: { lt: windowEnd },
+      endTime: { gt: now },
     },
   });
 
-  const availableSlotsByDay = {};
+  const slotMs = SLOT_MINUTES * 60 * 1000;
+  const days = [];
 
-  // For each of the next 4 days, generate available slots
-  for (const day of days) {
-    const dayString = format(day, "yyyy-MM-dd");
-    availableSlotsByDay[dayString] = [];
+  for (let i = 0; i < BOOKING_WINDOW_DAYS; i++) {
+    // Midnight plus N minutes on day i, resolved in the doctor's time zone
+    // (TZDate normalises overflow and applies the right UTC offset for DST)
+    const dayStart = new TZDate(year, month, date + i, 0, startMinutes, timeZone);
+    const dayEnd = new TZDate(year, month, date + i, 0, endMinutes, timeZone);
+    const calendarDay = new TZDate(year, month, date + i, timeZone);
 
-    // Create a copy of the availability start/end times for this day
-    const availabilityStart = new Date(availability.startTime);
-    const availabilityEnd = new Date(availability.endTime);
+    const slots = [];
 
-    // Set the day to the current day we're processing
-    availabilityStart.setFullYear(
-      day.getFullYear(),
-      day.getMonth(),
-      day.getDate()
-    );
-    availabilityEnd.setFullYear(
-      day.getFullYear(),
-      day.getMonth(),
-      day.getDate()
-    );
-
-    let current = new Date(availabilityStart);
-    const end = new Date(availabilityEnd);
-
-    while (
-      isBefore(addMinutes(current, 30), end) ||
-      +addMinutes(current, 30) === +end
+    for (
+      let t = dayStart.getTime();
+      t + slotMs <= dayEnd.getTime();
+      t += slotMs
     ) {
-      const next = addMinutes(current, 30);
+      // Plain Dates: TZDate#toISOString would include an offset, and slot
+      // ISO strings must match what bookAppointment compares against
+      const slotStart = new Date(t);
+      const slotEnd = new Date(t + slotMs);
 
       // Skip past slots
-      if (isBefore(current, now)) {
-        current = next;
-        continue;
-      }
+      if (slotStart < now) continue;
 
-      const overlaps = existingAppointments.some((appointment) => {
-        const aStart = new Date(appointment.startTime);
-        const aEnd = new Date(appointment.endTime);
-
-        return (
-          (current >= aStart && current < aEnd) ||
-          (next > aStart && next <= aEnd) ||
-          (current <= aStart && next >= aEnd)
-        );
-      });
+      const overlaps = existingAppointments.some(
+        (appointment) =>
+          slotStart < appointment.endTime && slotEnd > appointment.startTime
+      );
 
       if (!overlaps) {
-        availableSlotsByDay[dayString].push({
-          startTime: current.toISOString(),
-          endTime: next.toISOString(),
-          formatted: `${format(current, "h:mm a")} - ${format(
-            next,
-            "h:mm a"
-          )}`,
-          day: format(current, "EEEE, MMMM d"),
+        slots.push({
+          startTime: slotStart.toISOString(),
+          endTime: slotEnd.toISOString(),
         });
       }
-
-      current = next;
     }
+
+    days.push({
+      date: format(calendarDay, "yyyy-MM-dd"), // the doctor's calendar day
+      displayDate: format(calendarDay, "EEEE, MMMM d"),
+      slots,
+    });
   }
 
-  // Convert to array of slots grouped by day for easier consumption by the UI
-  const result = Object.entries(availableSlotsByDay).map(([date, slots]) => ({
-    date,
-    displayDate:
-      slots.length > 0
-        ? slots[0].day
-        : format(new Date(date), "EEEE, MMMM d"),
-    slots,
-  }));
-
-  return result;
+  return days;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Clock, ChevronRight } from "lucide-react";
@@ -44,9 +44,9 @@ export function SlotPicker({ days, onSelectSlot }) {
             >
               <div className="flex gap-2">
                 <div className=" opacity-80">
-                  {format(new Date(day.date), "MMM d")}
+                  {format(parseISO(day.date), "MMM d")}
                 </div>
-                <div>({format(new Date(day.date), "EEE")})</div>
+                <div>({format(parseISO(day.date), "EEE")})</div>
               </div>
               {day.slots.length > 0 && (
                 <div className="ml-2 bg-emerald-900/30 text-emerald-400 text-xs px-2 py-1 rounded">
