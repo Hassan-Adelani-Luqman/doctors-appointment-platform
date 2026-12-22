@@ -49,6 +49,7 @@ enum VerificationStatus {
   PENDING
   VERIFIED
   REJECTED
+  SUSPENDED // Verified doctor suspended by an admin
 }
 
 model Availability {

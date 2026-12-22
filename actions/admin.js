@@ -4,6 +4,7 @@ import { db } from "@/lib/prisma";
 import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import { cancelAndRefund } from "@/lib/appointments";
 
 /**
  * Verifies if current user has admin role
@@ -54,7 +55,7 @@ export async function getPendingDoctors() {
 }
 
 /**
- * Gets all verified doctors
+ * Gets all verified doctors, including suspended ones
  */
 export async function getVerifiedDoctors() {
   const isAdmin = await verifyAdmin();
@@ -64,7 +65,7 @@ export async function getVerifiedDoctors() {
     const verifiedDoctors = await db.user.findMany({
       where: {
         role: "DOCTOR",
-        verificationStatus: "VERIFIED",
+        verificationStatus: { in: ["VERIFIED", "SUSPENDED"] },
       },
       orderBy: {
         name: "asc",
@@ -117,7 +118,8 @@ export async function updateDoctorStatus(formData) {
 }
 
 /**
- * Suspends or reinstates a doctor
+ * Suspends or reinstates a doctor. Suspending cancels the doctor's scheduled
+ * appointments and refunds the patients.
  */
 export async function updateDoctorActiveStatus(formData) {
   try {
@@ -131,25 +133,64 @@ export async function updateDoctorActiveStatus(formData) {
       throw new ActionError("Doctor ID is required");
     }
 
-    const status = suspend ? "PENDING" : "VERIFIED";
+    let cancelledAppointments = 0;
 
-    // Only act on doctor accounts
-    const { count } = await db.user.updateMany({
-      where: {
-        id: doctorId,
-        role: "DOCTOR",
-      },
-      data: {
-        verificationStatus: status,
-      },
-    });
+    if (suspend) {
+      cancelledAppointments = await db.$transaction(
+        async (tx) => {
+          // Lock the doctor's row: bookings take the same lock and re-check
+          // the status, so none can be created while this runs
+          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${doctorId} FOR UPDATE`;
 
-    if (count === 0) {
-      throw new ActionError("Doctor not found");
+          const { count } = await tx.user.updateMany({
+            where: {
+              id: doctorId,
+              role: "DOCTOR",
+              verificationStatus: "VERIFIED",
+            },
+            data: {
+              verificationStatus: "SUSPENDED",
+            },
+          });
+
+          if (count === 0) {
+            throw new ActionError("Doctor not found or not active");
+          }
+
+          const scheduled = await tx.appointment.findMany({
+            where: {
+              doctorId,
+              status: "SCHEDULED",
+            },
+          });
+
+          let cancelled = 0;
+          for (const appointment of scheduled) {
+            if (await cancelAndRefund(tx, appointment)) cancelled++;
+          }
+          return cancelled;
+        },
+        { timeout: 30000 }
+      );
+    } else {
+      const { count } = await db.user.updateMany({
+        where: {
+          id: doctorId,
+          role: "DOCTOR",
+          verificationStatus: "SUSPENDED",
+        },
+        data: {
+          verificationStatus: "VERIFIED",
+        },
+      });
+
+      if (count === 0) {
+        throw new ActionError("Doctor not found or not suspended");
+      }
     }
 
     revalidatePath("/admin");
-    return { success: true };
+    return { success: true, cancelledAppointments };
   } catch (error) {
     return actionError(error, "Failed to update doctor status");
   }

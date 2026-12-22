@@ -105,8 +105,17 @@ export async function bookAppointment(formData) {
     // appointment atomically
     const appointment = await db.$transaction(async (tx) => {
       // Lock the doctor's row so concurrent bookings for this doctor run one
-      // at a time; the overlap check below then cannot race.
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${doctor.id} FOR UPDATE`;
+      // at a time; the overlap check below then cannot race. Re-check the
+      // doctor's status under the lock, so a booking cannot slip in while an
+      // admin is suspending the doctor.
+      const [lockedDoctor] = await tx.$queryRaw`
+        SELECT "verificationStatus"::text AS "status" FROM "User"
+        WHERE "id" = ${doctor.id} FOR UPDATE
+      `;
+
+      if (lockedDoctor?.status !== "VERIFIED") {
+        throw new ActionError("This doctor is not accepting appointments");
+      }
 
       // Reject if any scheduled appointment overlaps [startTime, endTime)
       const overlappingAppointment = await tx.appointment.findFirst({

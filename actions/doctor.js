@@ -5,6 +5,7 @@ import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
+import { cancelAndRefund } from "@/lib/appointments";
 
 const MAX_NOTES_LENGTH = 5000;
 
@@ -228,61 +229,14 @@ export async function cancelAppointment(formData) {
       );
     }
 
-    // Appointments booked before doctors were paid on completion already
-    // credited the doctor at booking; those credits must be taken back
-    const doctorWasCredited = appointment.doctorCredited;
+    const cancelled = await db.$transaction((tx) =>
+      cancelAndRefund(tx, appointment)
+    );
 
-    // Perform cancellation in a transaction
-    await db.$transaction(async (tx) => {
-      // Conditionally flip SCHEDULED -> CANCELLED. If a concurrent request
-      // already cancelled/completed it, no row matches and we abort, so the
-      // refund below can never be applied more than once.
-      const { count } = await tx.appointment.updateMany({
-        where: {
-          id: appointmentId,
-          status: "SCHEDULED",
-          doctorCredited: doctorWasCredited,
-        },
-        data: {
-          status: "CANCELLED",
-          doctorCredited: false,
-        },
-      });
-
-      if (count === 0) {
-        throw new ActionError("Only scheduled appointments can be cancelled");
-      }
-
-      const ledger = [
-        {
-          userId: appointment.patientId,
-          amount: APPOINTMENT_CREDIT_COST,
-          type: "APPOINTMENT_DEDUCTION",
-        },
-      ];
-
-      // Doctor row first, matching the booking lock order (doctor, then
-      // patient), to avoid deadlocks
-      if (doctorWasCredited) {
-        await tx.user.update({
-          where: { id: appointment.doctorId },
-          data: { credits: { decrement: APPOINTMENT_CREDIT_COST } },
-        });
-        ledger.push({
-          userId: appointment.doctorId,
-          amount: -APPOINTMENT_CREDIT_COST,
-          type: "APPOINTMENT_DEDUCTION",
-        });
-      }
-
-      // Refund the patient
-      await tx.user.update({
-        where: { id: appointment.patientId },
-        data: { credits: { increment: APPOINTMENT_CREDIT_COST } },
-      });
-
-      await tx.creditTransaction.createMany({ data: ledger });
-    });
+    // A concurrent request already cancelled or completed it
+    if (!cancelled) {
+      throw new ActionError("Only scheduled appointments can be cancelled");
+    }
 
     // Determine which path to revalidate based on user role
     if (user.role === "DOCTOR") {
