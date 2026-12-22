@@ -50,6 +50,7 @@ export async function getPendingDoctors() {
 
     return { doctors: pendingDoctors };
   } catch (error) {
+    console.error("Failed to fetch pending doctors:", error);
     throw new Error("Failed to fetch pending doctors");
   }
 }
