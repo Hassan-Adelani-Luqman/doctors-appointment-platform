@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
+import { ActionError, actionError } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
@@ -9,13 +10,13 @@ import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
  * Set doctor's availability slots
  */
 export async function setAvailabilitySlots(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
     // Get the doctor
     const doctor = await db.user.findUnique({
       where: {
@@ -25,7 +26,7 @@ export async function setAvailabilitySlots(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      throw new ActionError("Doctor not found");
     }
 
     // Get form data
@@ -34,11 +35,11 @@ export async function setAvailabilitySlots(formData) {
 
     // Validate input
     if (!startTime || !endTime) {
-      throw new Error("Start time and end time are required");
+      throw new ActionError("Start time and end time are required");
     }
 
     if (startTime >= endTime) {
-      throw new Error("Start time must be before end time");
+      throw new ActionError("Start time must be before end time");
     }
 
     // Check if the doctor already has slots
@@ -79,8 +80,7 @@ export async function setAvailabilitySlots(formData) {
     revalidatePath("/doctor");
     return { success: true, slot: newSlot };
   } catch (error) {
-    console.error("Failed to set availability slots:", error);
-    throw new Error("Failed to set availability: " + error.message);
+    return actionError(error, "Failed to update availability");
   }
 }
 
@@ -169,13 +169,13 @@ export async function getDoctorAppointments() {
  * Cancel an appointment (can be done by both doctor and patient)
  */
 export async function cancelAppointment(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
     const user = await db.user.findUnique({
       where: {
         clerkUserId: userId,
@@ -183,13 +183,13 @@ export async function cancelAppointment(formData) {
     });
 
     if (!user) {
-      throw new Error("User not found");
+      throw new ActionError("User not found");
     }
 
     const appointmentId = formData.get("appointmentId");
 
     if (!appointmentId) {
-      throw new Error("Appointment ID is required");
+      throw new ActionError("Appointment ID is required");
     }
 
     // Find the appointment with both patient and doctor details
@@ -204,17 +204,17 @@ export async function cancelAppointment(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found");
+      throw new ActionError("Appointment not found");
     }
 
     // Verify the user is either the doctor or the patient for this appointment
     if (appointment.doctorId !== user.id && appointment.patientId !== user.id) {
-      throw new Error("You are not authorized to cancel this appointment");
+      throw new ActionError("You are not authorized to cancel this appointment");
     }
 
     // Only scheduled appointments can be cancelled (and refunded)
     if (appointment.status !== "SCHEDULED") {
-      throw new Error("Only scheduled appointments can be cancelled");
+      throw new ActionError("Only scheduled appointments can be cancelled");
     }
 
     // Patients cannot cancel (and get refunded) once the appointment has
@@ -222,7 +222,7 @@ export async function cancelAppointment(formData) {
     // on the doctor's side; the cost then falls on the doctor.
     const isPatient = appointment.patientId === user.id;
     if (isPatient && new Date() >= new Date(appointment.startTime)) {
-      throw new Error(
+      throw new ActionError(
         "Appointments can no longer be cancelled once they have started"
       );
     }
@@ -243,7 +243,7 @@ export async function cancelAppointment(formData) {
       });
 
       if (count === 0) {
-        throw new Error("Only scheduled appointments can be cancelled");
+        throw new ActionError("Only scheduled appointments can be cancelled");
       }
 
       // Refund the patient and take the credits back from the doctor.
@@ -296,8 +296,7 @@ export async function cancelAppointment(formData) {
 
     return { success: true };
   } catch (error) {
-    console.error("Failed to cancel appointment:", error);
-    throw new Error("Failed to cancel appointment: " + error.message);
+    return actionError(error, "Failed to cancel appointment");
   }
 }
 
@@ -305,13 +304,13 @@ export async function cancelAppointment(formData) {
  * Add notes to an appointment
  */
 export async function addAppointmentNotes(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
     const doctor = await db.user.findUnique({
       where: {
         clerkUserId: userId,
@@ -320,14 +319,14 @@ export async function addAppointmentNotes(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      throw new ActionError("Doctor not found");
     }
 
     const appointmentId = formData.get("appointmentId");
     const notes = formData.get("notes");
 
     if (!appointmentId || !notes) {
-      throw new Error("Appointment ID and notes are required");
+      throw new ActionError("Appointment ID and notes are required");
     }
 
     // Verify the appointment belongs to this doctor
@@ -339,7 +338,7 @@ export async function addAppointmentNotes(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found");
+      throw new ActionError("Appointment not found");
     }
 
     // Update the appointment notes
@@ -355,8 +354,7 @@ export async function addAppointmentNotes(formData) {
     revalidatePath("/doctor");
     return { success: true, appointment: updatedAppointment };
   } catch (error) {
-    console.error("Failed to add appointment notes:", error);
-    throw new Error("Failed to update notes: " + error.message);
+    return actionError(error, "Failed to save notes");
   }
 }
 
@@ -364,13 +362,13 @@ export async function addAppointmentNotes(formData) {
  * Mark an appointment as completed (only by doctor after end time)
  */
 export async function markAppointmentCompleted(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
     const doctor = await db.user.findUnique({
       where: {
         clerkUserId: userId,
@@ -379,13 +377,13 @@ export async function markAppointmentCompleted(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      throw new ActionError("Doctor not found");
     }
 
     const appointmentId = formData.get("appointmentId");
 
     if (!appointmentId) {
-      throw new Error("Appointment ID is required");
+      throw new ActionError("Appointment ID is required");
     }
 
     // Find the appointment
@@ -400,12 +398,12 @@ export async function markAppointmentCompleted(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found or not authorized");
+      throw new ActionError("Appointment not found or not authorized");
     }
 
     // Check if appointment is currently scheduled
     if (appointment.status !== "SCHEDULED") {
-      throw new Error("Only scheduled appointments can be marked as completed");
+      throw new ActionError("Only scheduled appointments can be marked as completed");
     }
 
     // Check if current time is after the appointment end time
@@ -413,7 +411,7 @@ export async function markAppointmentCompleted(formData) {
     const appointmentEndTime = new Date(appointment.endTime);
 
     if (now < appointmentEndTime) {
-      throw new Error(
+      throw new ActionError(
         "Cannot mark appointment as completed before the scheduled end time"
       );
     }
@@ -431,9 +429,6 @@ export async function markAppointmentCompleted(formData) {
     revalidatePath("/doctor");
     return { success: true, appointment: updatedAppointment };
   } catch (error) {
-    console.error("Failed to mark appointment as completed:", error);
-    throw new Error(
-      "Failed to mark appointment as completed: " + error.message
-    );
+    return actionError(error, "Failed to mark appointment as completed");
   }
 }

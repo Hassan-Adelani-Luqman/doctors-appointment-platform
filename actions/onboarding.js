@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
+import { ActionError, actionError } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { doctorFormSchema } from "@/lib/schema";
@@ -10,50 +11,38 @@ import { SPECIALTIES } from "@/lib/specialities";
  * Sets the user's role and related information
  */
 export async function setUserRole(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
-  // Find user in our database
-  const user = await db.user.findUnique({
-    where: { clerkUserId: userId },
-  });
-
-  if (!user) throw new Error("User not found in database");
-
-  // A role can only be chosen once. Without this, a patient could switch to
-  // DOCTOR (turning purchased credits into "earned" credits) or a verified
-  // doctor could reset their own verification.
-  if (user.role !== "UNASSIGNED") {
-    throw new Error("Your role has already been set");
-  }
-
-  const role = formData.get("role");
-
-  if (!role || !["PATIENT", "DOCTOR"].includes(role)) {
-    throw new Error("Invalid role selection");
-  }
-
   try {
-    // For patient role - simple update
-    if (role === "PATIENT") {
-      await db.user.update({
-        where: {
-          clerkUserId: userId,
-        },
-        data: {
-          role: "PATIENT",
-        },
-      });
+    const { userId } = await auth();
 
-      revalidatePath("/");
-      return { success: true, redirect: "/doctors" };
+    if (!userId) {
+      throw new ActionError("Unauthorized");
     }
 
-    // For doctor role - need additional information
-    if (role === "DOCTOR") {
+    // Find user in our database
+    const user = await db.user.findUnique({
+      where: { clerkUserId: userId },
+    });
+
+    if (!user) throw new ActionError("User not found");
+
+    // A role can only be chosen once. Without this, a patient could switch to
+    // DOCTOR (turning purchased credits into "earned" credits) or a verified
+    // doctor could reset their own verification.
+    if (user.role !== "UNASSIGNED") {
+      throw new ActionError("Your role has already been set");
+    }
+
+    const role = formData.get("role");
+
+    if (!role || !["PATIENT", "DOCTOR"].includes(role)) {
+      throw new ActionError("Invalid role selection");
+    }
+
+    let data;
+
+    if (role === "PATIENT") {
+      data = { role: "PATIENT" };
+    } else {
       // Validate inputs server-side with the same schema the form uses
       const parsed = doctorFormSchema.safeParse({
         specialty: formData.get("specialty"),
@@ -63,36 +52,41 @@ export async function setUserRole(formData) {
       });
 
       if (!parsed.success) {
-        throw new Error(parsed.error.issues[0]?.message || "Invalid input");
+        throw new ActionError(parsed.error.issues[0]?.message || "Invalid input");
       }
 
       if (!SPECIALTIES.some((s) => s.name === parsed.data.specialty)) {
-        throw new Error("Invalid specialty");
+        throw new ActionError("Invalid specialty");
       }
 
-      const { specialty, experience, credentialUrl, description } =
-        parsed.data;
-
-      await db.user.update({
-        where: {
-          clerkUserId: userId,
-        },
-        data: {
-          role: "DOCTOR",
-          specialty,
-          experience,
-          credentialUrl,
-          description,
-          verificationStatus: "PENDING",
-        },
-      });
-
-      revalidatePath("/");
-      return { success: true, redirect: "/doctor/verification" };
+      data = {
+        role: "DOCTOR",
+        ...parsed.data,
+        verificationStatus: "PENDING",
+      };
     }
+
+    // Conditional on the role still being UNASSIGNED, so two concurrent
+    // requests cannot both set a role
+    const { count } = await db.user.updateMany({
+      where: {
+        clerkUserId: userId,
+        role: "UNASSIGNED",
+      },
+      data,
+    });
+
+    if (count === 0) {
+      throw new ActionError("Your role has already been set");
+    }
+
+    revalidatePath("/");
+    return {
+      success: true,
+      redirect: role === "PATIENT" ? "/doctors" : "/doctor/verification",
+    };
   } catch (error) {
-    console.error("Failed to set user role:", error);
-    throw new Error(`Failed to update user profile: ${error.message}`);
+    return actionError(error, "Failed to update your profile");
   }
 }
 

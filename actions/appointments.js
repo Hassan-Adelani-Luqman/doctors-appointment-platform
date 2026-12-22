@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
+import { ActionError, actionError } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
@@ -22,13 +23,13 @@ const MAX_DESCRIPTION_LENGTH = 1000;
  * Book a new appointment with a doctor
  */
 export async function bookAppointment(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
     // Get the patient user
     const patient = await db.user.findUnique({
       where: {
@@ -38,7 +39,7 @@ export async function bookAppointment(formData) {
     });
 
     if (!patient) {
-      throw new Error("Patient not found");
+      throw new ActionError("Patient not found");
     }
 
     // Parse form data
@@ -57,14 +58,14 @@ export async function bookAppointment(formData) {
       isNaN(startTime.getTime()) ||
       isNaN(endTime.getTime())
     ) {
-      throw new Error("Doctor, start time, and end time are required");
+      throw new ActionError("Doctor, start time, and end time are required");
     }
 
     if (
       patientDescription &&
       patientDescription.length > MAX_DESCRIPTION_LENGTH
     ) {
-      throw new Error(
+      throw new ActionError(
         `Description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters`
       );
     }
@@ -79,7 +80,7 @@ export async function bookAppointment(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found or not verified");
+      throw new ActionError("Doctor not found or not verified");
     }
 
     // The requested slot must be one the server itself offers: in the future,
@@ -94,12 +95,12 @@ export async function bookAppointment(formData) {
     );
 
     if (!isOfferedSlot) {
-      throw new Error("This time slot is not available");
+      throw new ActionError("This time slot is not available");
     }
 
     // Fail fast before creating a video session (re-checked atomically below)
     if (patient.credits < APPOINTMENT_CREDIT_COST) {
-      throw new Error("Insufficient credits to book an appointment");
+      throw new ActionError("Insufficient credits to book an appointment");
     }
 
     // Create a new Vonage Video API session. Done outside the transaction
@@ -124,7 +125,7 @@ export async function bookAppointment(formData) {
       });
 
       if (overlappingAppointment) {
-        throw new Error("This time slot is already booked");
+        throw new ActionError("This time slot is already booked");
       }
 
       // Deduct credits only if the patient still has enough. The condition is
@@ -140,7 +141,7 @@ export async function bookAppointment(formData) {
       });
 
       if (count === 0) {
-        throw new Error("Insufficient credits to book an appointment");
+        throw new ActionError("Insufficient credits to book an appointment");
       }
 
       await tx.user.update({
@@ -181,8 +182,7 @@ export async function bookAppointment(formData) {
     revalidatePath("/appointments");
     return { success: true, appointment: appointment };
   } catch (error) {
-    console.error("Failed to book appointment:", error);
-    throw new Error("Failed to book appointment:" + error.message);
+    return actionError(error, "Failed to book appointment");
   }
 }
 
@@ -364,7 +364,7 @@ async function buildAvailableDays(doctor) {
   });
 
   if (!availability) {
-    throw new Error("No availability set by doctor");
+    throw new ActionError("No availability set by doctor");
   }
 
   // Get the next 4 days

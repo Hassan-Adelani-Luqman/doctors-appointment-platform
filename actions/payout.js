@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
+import { ActionError, actionError } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import z from "zod";
@@ -13,13 +14,13 @@ const DOCTOR_EARNINGS_PER_CREDIT = 8; // $8 to doctor
  * Request payout for all remaining credits
  */
 export async function requestPayout(formData) {
-  const { userId } = await auth();
-
-  if (!userId) {
-    throw new Error("Unauthorized");
-  }
-
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      throw new ActionError("Unauthorized");
+    }
+
     const doctor = await db.user.findUnique({
       where: {
         clerkUserId: userId,
@@ -28,22 +29,22 @@ export async function requestPayout(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      throw new ActionError("Doctor not found");
     }
 
     // Only verified doctors may cash out credits
     if (doctor.verificationStatus !== "VERIFIED") {
-      throw new Error("Only verified doctors can request payouts");
+      throw new ActionError("Only verified doctors can request payouts");
     }
 
     const paypalEmail = formData.get("paypalEmail");
 
     if (!paypalEmail) {
-      throw new Error("PayPal email is required");
+      throw new ActionError("PayPal email is required");
     }
 
     if (!z.string().email().safeParse(paypalEmail).success) {
-      throw new Error("Please enter a valid PayPal email");
+      throw new ActionError("Please enter a valid PayPal email");
     }
 
     // Check if doctor has any pending payout requests
@@ -55,7 +56,7 @@ export async function requestPayout(formData) {
     });
 
     if (existingPendingPayout) {
-      throw new Error(
+      throw new ActionError(
         "You already have a pending payout request. Please wait for it to be processed."
       );
     }
@@ -64,11 +65,11 @@ export async function requestPayout(formData) {
     const creditCount = doctor.credits;
 
     if (creditCount === 0) {
-      throw new Error("No credits available for payout");
+      throw new ActionError("No credits available for payout");
     }
 
     if (creditCount < 1) {
-      throw new Error("Minimum 1 credit required for payout");
+      throw new ActionError("Minimum 1 credit required for payout");
     }
 
     const totalAmount = creditCount * CREDIT_VALUE;
@@ -91,8 +92,7 @@ export async function requestPayout(formData) {
     revalidatePath("/doctor");
     return { success: true, payout };
   } catch (error) {
-    console.error("Failed to request payout:", error);
-    throw new Error("Failed to request payout: " + error.message);
+    return actionError(error, "Failed to request payout");
   }
 }
 

@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/prisma";
+import { ActionError, actionError } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 
@@ -81,17 +82,17 @@ export async function getVerifiedDoctors() {
  * Updates a doctor's verification status
  */
 export async function updateDoctorStatus(formData) {
-  const isAdmin = await verifyAdmin();
-  if (!isAdmin) throw new Error("Unauthorized");
-
-  const doctorId = formData.get("doctorId");
-  const status = formData.get("status");
-
-  if (!doctorId || !["VERIFIED", "REJECTED"].includes(status)) {
-    throw new Error("Invalid input");
-  }
-
   try {
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) throw new ActionError("Unauthorized");
+
+    const doctorId = formData.get("doctorId");
+    const status = formData.get("status");
+
+    if (!doctorId || !["VERIFIED", "REJECTED"].includes(status)) {
+      throw new ActionError("Invalid input");
+    }
+
     await db.user.update({
       where: {
         id: doctorId,
@@ -104,8 +105,7 @@ export async function updateDoctorStatus(formData) {
     revalidatePath("/admin");
     return { success: true };
   } catch (error) {
-    console.error("Failed to update doctor status:", error);
-    throw new Error(`Failed to update doctor status: ${error.message}`);
+    return actionError(error, "Failed to update doctor status");
   }
 }
 
@@ -113,17 +113,17 @@ export async function updateDoctorStatus(formData) {
  * Suspends or reinstates a doctor
  */
 export async function updateDoctorActiveStatus(formData) {
-  const isAdmin = await verifyAdmin();
-  if (!isAdmin) throw new Error("Unauthorized");
-
-  const doctorId = formData.get("doctorId");
-  const suspend = formData.get("suspend") === "true";
-
-  if (!doctorId) {
-    throw new Error("Doctor ID is required");
-  }
-
   try {
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) throw new ActionError("Unauthorized");
+
+    const doctorId = formData.get("doctorId");
+    const suspend = formData.get("suspend") === "true";
+
+    if (!doctorId) {
+      throw new ActionError("Doctor ID is required");
+    }
+
     const status = suspend ? "PENDING" : "VERIFIED";
 
     await db.user.update({
@@ -138,8 +138,7 @@ export async function updateDoctorActiveStatus(formData) {
     revalidatePath("/admin");
     return { success: true };
   } catch (error) {
-    console.error("Failed to update doctor active status:", error);
-    throw new Error(`Failed to update doctor status: ${error.message}`);
+    return actionError(error, "Failed to update doctor status");
   }
 }
 
@@ -182,16 +181,16 @@ export async function getPendingPayouts() {
  * Approves a payout request and deducts credits from doctor's account
  */
 export async function approvePayout(formData) {
-  const isAdmin = await verifyAdmin();
-  if (!isAdmin) throw new Error("Unauthorized");
-
-  const payoutId = formData.get("payoutId");
-
-  if (!payoutId) {
-    throw new Error("Payout ID is required");
-  }
-
   try {
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) throw new ActionError("Unauthorized");
+
+    const payoutId = formData.get("payoutId");
+
+    if (!payoutId) {
+      throw new ActionError("Payout ID is required");
+    }
+
     // Get admin user info
     const { userId } = await auth();
     const admin = await db.user.findUnique({
@@ -210,12 +209,12 @@ export async function approvePayout(formData) {
     });
 
     if (!payout) {
-      throw new Error("Payout request not found or already processed");
+      throw new ActionError("Payout request not found or already processed");
     }
 
     // Check if doctor has enough credits
     if (payout.doctor.credits < payout.credits) {
-      throw new Error("Doctor doesn't have enough credits for this payout");
+      throw new ActionError("Doctor doesn't have enough credits for this payout");
     }
 
     // Process the payout in a transaction
@@ -257,7 +256,6 @@ export async function approvePayout(formData) {
     revalidatePath("/admin");
     return { success: true };
   } catch (error) {
-    console.error("Failed to approve payout:", error);
-    throw new Error(`Failed to approve payout: ${error.message}`);
+    return actionError(error, "Failed to approve payout");
   }
 }
