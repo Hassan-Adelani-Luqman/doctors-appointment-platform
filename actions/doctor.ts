@@ -1,7 +1,12 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError, formString } from "@/lib/action-result";
+import {
+  ActionError,
+  actionError,
+  errorMessage,
+  formString,
+} from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
@@ -11,7 +16,7 @@ const MAX_NOTES_LENGTH = 5000;
 const RECENT_COMPLETED_LIMIT = 50;
 
 /** True if the value is an IANA time zone the runtime knows, e.g. "Africa/Lagos". */
-function isValidTimeZone(timeZone) {
+function isValidTimeZone(timeZone: string) {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone });
     return true;
@@ -23,7 +28,7 @@ function isValidTimeZone(timeZone) {
 /**
  * Set doctor's availability slots
  */
-export async function setAvailabilitySlots(formData) {
+export async function setAvailabilitySlots(formData: FormData) {
   try {
     const { userId } = await auth();
 
@@ -120,7 +125,7 @@ export async function getDoctorAvailability() {
 
     return { slots: availabilitySlots };
   } catch (error) {
-    throw new Error("Failed to fetch availability slots " + error.message);
+    throw new Error("Failed to fetch availability slots " + errorMessage(error));
   }
 }
 
@@ -172,14 +177,14 @@ export async function getDoctorAppointments() {
 
     return { appointments };
   } catch (error) {
-    throw new Error("Failed to fetch appointments " + error.message);
+    throw new Error("Failed to fetch appointments " + errorMessage(error));
   }
 }
 
 /**
  * Cancel an appointment (can be done by both doctor and patient)
  */
-export async function cancelAppointment(formData) {
+export async function cancelAppointment(formData: FormData) {
   try {
     const { userId } = await auth();
 
@@ -263,7 +268,7 @@ export async function cancelAppointment(formData) {
 /**
  * Add notes to an appointment
  */
-export async function addAppointmentNotes(formData) {
+export async function addAppointmentNotes(formData: FormData) {
   try {
     const { userId } = await auth();
 
@@ -327,7 +332,7 @@ export async function addAppointmentNotes(formData) {
 /**
  * Mark an appointment as completed (only by doctor after end time)
  */
-export async function markAppointmentCompleted(formData) {
+export async function markAppointmentCompleted(formData: FormData) {
   try {
     const { userId } = await auth();
 

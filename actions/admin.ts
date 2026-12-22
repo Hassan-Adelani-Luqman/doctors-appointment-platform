@@ -83,7 +83,7 @@ export async function getVerifiedDoctors() {
 /**
  * Updates a doctor's verification status
  */
-export async function updateDoctorStatus(formData) {
+export async function updateDoctorStatus(formData: FormData) {
   try {
     const isAdmin = await verifyAdmin();
     if (!isAdmin) throw new ActionError("Unauthorized");
@@ -91,7 +91,7 @@ export async function updateDoctorStatus(formData) {
     const doctorId = formString(formData, "doctorId");
     const status = formString(formData, "status");
 
-    if (!doctorId || !["VERIFIED", "REJECTED"].includes(status)) {
+    if (!doctorId || (status !== "VERIFIED" && status !== "REJECTED")) {
       throw new ActionError("Invalid input");
     }
 
@@ -122,7 +122,7 @@ export async function updateDoctorStatus(formData) {
  * Suspends or reinstates a doctor. Suspending cancels the doctor's scheduled
  * appointments and refunds the patients.
  */
-export async function updateDoctorActiveStatus(formData) {
+export async function updateDoctorActiveStatus(formData: FormData) {
   try {
     const isAdmin = await verifyAdmin();
     if (!isAdmin) throw new ActionError("Unauthorized");
@@ -235,7 +235,7 @@ export async function getPendingPayouts() {
 /**
  * Approves a payout request and deducts credits from doctor's account
  */
-export async function approvePayout(formData) {
+export async function approvePayout(formData: FormData) {
   try {
     const isAdmin = await verifyAdmin();
     if (!isAdmin) throw new ActionError("Unauthorized");
@@ -248,6 +248,7 @@ export async function approvePayout(formData) {
 
     // Get admin user info
     const { userId } = await auth();
+    if (!userId) throw new ActionError("Unauthorized");
     const admin = await db.user.findUnique({
       where: { clerkUserId: userId },
     });

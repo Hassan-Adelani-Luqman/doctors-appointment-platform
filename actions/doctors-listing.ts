@@ -5,7 +5,7 @@ import { db } from "@/lib/prisma";
 /**
  * Get verified doctors in a specialty, given its decoded name
  */
-export async function getDoctorsBySpecialty(specialty) {
+export async function getDoctorsBySpecialty(specialty: string) {
   try {
     const doctors = await db.user.findMany({
       where: {

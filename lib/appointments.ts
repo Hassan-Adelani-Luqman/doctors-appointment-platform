@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Appointment, Prisma } from "@prisma/client";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 
 /**
@@ -11,7 +12,10 @@ import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
  * Appointments booked before doctors were paid on completion credited the
  * doctor at booking; for those the doctor's credits are taken back.
  */
-export async function cancelAndRefund(tx, appointment) {
+export async function cancelAndRefund(
+  tx: Prisma.TransactionClient,
+  appointment: Appointment
+): Promise<boolean> {
   // Lock the doctor's row first, matching the lock order used by booking and
   // suspension (doctor, then appointment and patient), to avoid deadlocks
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${appointment.doctorId} FOR UPDATE`;
@@ -33,7 +37,7 @@ export async function cancelAndRefund(tx, appointment) {
 
   if (count === 0) return false;
 
-  const ledger = [
+  const ledger: Prisma.CreditTransactionCreateManyInput[] = [
     {
       userId: appointment.patientId,
       amount: APPOINTMENT_CREDIT_COST,

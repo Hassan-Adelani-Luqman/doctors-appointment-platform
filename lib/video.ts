@@ -26,7 +26,10 @@ const TOKEN_AFTER_END_SECONDS = 60 * 60;
  * @returns {Promise<string>} the session ID
  */
 export async function createVideoSession() {
-  const session = await vonage.video.createSession({ mediaMode: "routed" });
+  // Routed (media through Vonage's servers) is the SDK default. The old
+  // { mediaMode: "routed" } sent an invalid p2p.preference value: the SDK
+  // expects MediaMode.ROUTED, whose value is "disabled".
+  const session = await vonage.video.createSession();
   return session.sessionId;
 }
 
@@ -42,7 +45,7 @@ export async function createVideoSession() {
  *   | { appId: string, sessionId: string, token: string, backHref: string }
  * >}
  */
-export async function getVideoCallAccess(appointmentId) {
+export async function getVideoCallAccess(appointmentId: unknown) {
   const { userId } = await auth();
 
   if (!userId) {

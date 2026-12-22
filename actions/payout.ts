@@ -1,7 +1,12 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError, formString } from "@/lib/action-result";
+import {
+  ActionError,
+  actionError,
+  errorMessage,
+  formString,
+} from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import z from "zod";
@@ -18,7 +23,7 @@ const CENTS_PER_DOLLAR = 100;
 /**
  * Request payout for all remaining credits
  */
-export async function requestPayout(formData) {
+export async function requestPayout(formData: FormData) {
   try {
     const { userId } = await auth();
 
@@ -55,7 +60,7 @@ export async function requestPayout(formData) {
     const payout = await db.$transaction(async (tx) => {
       // Lock the doctor's row so concurrent requests cannot both pass the
       // "no pending payout" check, and read the balance under the lock
-      const [locked] = await tx.$queryRaw`
+      const [locked] = await tx.$queryRaw<{ credits: number }[]>`
         SELECT "credits" FROM "User" WHERE "id" = ${doctor.id} FOR UPDATE
       `;
 
@@ -135,7 +140,7 @@ export async function getDoctorPayouts() {
 
     return { payouts };
   } catch (error) {
-    throw new Error("Failed to fetch payouts: " + error.message);
+    throw new Error("Failed to fetch payouts: " + errorMessage(error));
   }
 }
 
@@ -174,7 +179,7 @@ export async function getDoctorEarnings() {
     // Earnings are counted from completed appointments (the doctor is paid
     // on completion), so they do not drop when credits are paid out.
     // Appointments are dated by when they took place.
-    const completed = { doctorId: doctor.id, status: "COMPLETED" };
+    const completed = { doctorId: doctor.id, status: "COMPLETED" } as const;
     const [completedCount, thisMonthCount, firstCompleted] = await Promise.all([
       db.appointment.count({ where: completed }),
       db.appointment.count({
@@ -219,6 +224,6 @@ export async function getDoctorEarnings() {
       },
     };
   } catch (error) {
-    throw new Error("Failed to fetch doctor earnings: " + error.message);
+    throw new Error("Failed to fetch doctor earnings: " + errorMessage(error));
   }
 }

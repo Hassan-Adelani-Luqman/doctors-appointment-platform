@@ -1,7 +1,13 @@
 "use server";
 
 import { db } from "@/lib/prisma";
-import { ActionError, actionError, formString } from "@/lib/action-result";
+import type { User } from "@prisma/client";
+import {
+  ActionError,
+  actionError,
+  errorMessage,
+  formString,
+} from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
@@ -15,7 +21,7 @@ const MAX_DESCRIPTION_LENGTH = 1000;
 /**
  * Book a new appointment with a doctor
  */
-export async function bookAppointment(formData) {
+export async function bookAppointment(formData: FormData) {
   try {
     const { userId } = await auth();
 
@@ -108,7 +114,7 @@ export async function bookAppointment(formData) {
       // at a time; the overlap check below then cannot race. Re-check the
       // doctor's status under the lock, so a booking cannot slip in while an
       // admin is suspending the doctor.
-      const [lockedDoctor] = await tx.$queryRaw`
+      const [lockedDoctor] = await tx.$queryRaw<{ status: string }[]>`
         SELECT "verificationStatus"::text AS "status" FROM "User"
         WHERE "id" = ${doctor.id} FOR UPDATE
       `;
@@ -179,7 +185,7 @@ export async function bookAppointment(formData) {
 /**
  * Get available time slots for booking for the next 4 days
  */
-export async function getAvailableTimeSlots(doctorId) {
+export async function getAvailableTimeSlots(doctorId: string) {
   try {
     // Validate doctor existence and verification
     const doctor = await getVerifiedDoctor(doctorId);
@@ -197,7 +203,7 @@ export async function getAvailableTimeSlots(doctorId) {
     }
   } catch (error) {
     console.error("Failed to fetch available slots:", error);
-    throw new Error("Failed to fetch available time slots: " + error.message);
+    throw new Error("Failed to fetch available time slots: " + errorMessage(error));
   }
 }
 
@@ -214,7 +220,7 @@ const BOOKING_WINDOW_DAYS = 4;
  * time zone, so slots do not depend on the server's time zone and stay at the
  * same local time across daylight-saving changes.
  */
-async function buildAvailableDays(doctor) {
+async function buildAvailableDays(doctor: User) {
   // Fetch a single availability record
   const availability = await db.availability.findFirst({
     where: {
@@ -230,7 +236,7 @@ async function buildAvailableDays(doctor) {
   const timeZone = availability.timeZone || "UTC";
 
   // Working hours as minutes after midnight, in the doctor's time zone
-  const toWallClockMinutes = (date) => {
+  const toWallClockMinutes = (date: Date) => {
     const local = new TZDate(date, timeZone);
     return local.getHours() * 60 + local.getMinutes();
   };

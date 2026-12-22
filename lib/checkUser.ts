@@ -1,11 +1,14 @@
-import { currentUser } from "@clerk/nextjs/server";
+import { currentUser, type User } from "@clerk/nextjs/server";
 import { db } from "@/lib/prisma";
 
 /**
  * A display name from the Clerk profile: first and last name when set,
  * otherwise the username or the local part of the email address.
  */
-export function clerkDisplayName(user, email) {
+export function clerkDisplayName(
+  user: Pick<User, "firstName" | "lastName" | "username">,
+  email: string | undefined
+) {
   const fullName = [user.firstName, user.lastName]
     .map((part) => part?.trim())
     .filter(Boolean)
@@ -15,7 +18,7 @@ export function clerkDisplayName(user, email) {
 }
 
 // Names saved before missing first/last names were handled, e.g. "null null"
-const isBrokenName = (name) =>
+const isBrokenName = (name: string | null) =>
   !name || name === "null null" || name.startsWith("null ") || name.endsWith(" null");
 
 export const checkUser = async () => {

@@ -1,7 +1,8 @@
 "use server";
 
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/prisma";
-import { ActionError, actionError } from "@/lib/action-result";
+import { ActionError, actionError, formString } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { doctorFormSchema } from "@/lib/schema";
@@ -11,7 +12,7 @@ import { SPECIALTIES } from "@/lib/specialities";
  * Validates a doctor application server-side with the same schema the form
  * uses. Throws an ActionError with the first problem found.
  */
-function parseDoctorProfile(formData) {
+function parseDoctorProfile(formData: FormData) {
   const parsed = doctorFormSchema.safeParse({
     specialty: formData.get("specialty"),
     experience: Number(formData.get("experience")),
@@ -33,7 +34,7 @@ function parseDoctorProfile(formData) {
 /**
  * Sets the user's role and related information
  */
-export async function setUserRole(formData) {
+export async function setUserRole(formData: FormData) {
   try {
     const { userId } = await auth();
 
@@ -55,13 +56,13 @@ export async function setUserRole(formData) {
       throw new ActionError("Your role has already been set");
     }
 
-    const role = formData.get("role");
+    const role = formString(formData, "role");
 
-    if (!role || !["PATIENT", "DOCTOR"].includes(role)) {
+    if (role !== "PATIENT" && role !== "DOCTOR") {
       throw new ActionError("Invalid role selection");
     }
 
-    let data;
+    let data: Prisma.UserUpdateManyMutationInput;
 
     if (role === "PATIENT") {
       data = { role: "PATIENT" };
@@ -102,7 +103,7 @@ export async function setUserRole(formData) {
  * details and send the application back for review. Verified and suspended
  * doctors cannot use this.
  */
-export async function resubmitDoctorApplication(formData) {
+export async function resubmitDoctorApplication(formData: FormData) {
   try {
     const { userId } = await auth();
 
