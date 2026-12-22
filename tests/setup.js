@@ -46,3 +46,13 @@ vi.mock("@/lib/specialities", () => ({
     "Other",
   ].map((name) => ({ name, description: name })),
 }));
+
+// Webhook signatures: requests carrying x-test-signature: valid are accepted
+vi.mock("@clerk/nextjs/webhooks", () => ({
+  verifyWebhook: async (request) => {
+    if (request.headers.get("x-test-signature") !== "valid") {
+      throw new Error("Invalid signature");
+    }
+    return request.json();
+  },
+}));
