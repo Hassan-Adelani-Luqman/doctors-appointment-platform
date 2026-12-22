@@ -3,7 +3,7 @@
 import { db } from "@/lib/prisma";
 
 /**
- * Get doctors by specialty
+ * Get verified doctors in a specialty, given its decoded name
  */
 export async function getDoctorsBySpecialty(specialty) {
   try {
@@ -11,7 +11,7 @@ export async function getDoctorsBySpecialty(specialty) {
       where: {
         role: "DOCTOR",
         verificationStatus: "VERIFIED",
-        specialty: specialty.split("%20").join(" "),
+        specialty,
       },
       orderBy: {
         name: "asc",
