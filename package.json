@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test": "vitest run",
+    "test:db": "docker run --rm -d --name medimeet-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=medimeet_test -p 55432:5432 postgres:16-alpine"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.39.12",
@@ -49,6 +51,7 @@
     "postcss": "^8.5.3",
     "prisma": "^6.8.2",
     "tailwindcss": "^4.1.7",
-    "tw-animate-css": "^1.2.9"
+    "tw-animate-css": "^1.2.9",
+    "vitest": "^5.1.2"
   }
 }
