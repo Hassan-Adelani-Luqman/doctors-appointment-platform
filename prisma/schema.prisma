@@ -104,7 +104,12 @@ model CreditTransaction {
   amount            Int      // Positive for additions, negative for usage
   type              TransactionType
   packageId         String?  // Reference to which package was purchased
+  allocationPeriod  String?  // "YYYY-MM" (UTC) for monthly plan allocations
   createdAt         DateTime @default(now())
+
+  // At most one allocation per user, month and plan: makes monthly credit
+  // allocation idempotent under concurrent requests.
+  @@unique([userId, allocationPeriod, packageId])
 }
 
 enum TransactionType {

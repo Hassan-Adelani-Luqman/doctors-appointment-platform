@@ -11,13 +11,14 @@ import Link from "next/link";
 import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
 import { checkUser } from "@/lib/checkUser";
 import { Badge } from "./ui/badge";
-import { checkAndAllocateCredits } from "@/actions/credits";
+import { allocateMonthlyCredits } from "@/lib/credits";
 import Image from "next/image";
 
 export default async function Header() {
-  const user = await checkUser();
+  let user = await checkUser();
   if (user?.role === "PATIENT") {
-    await checkAndAllocateCredits(user);
+    // Idempotent top-up; use the result so the badge shows the new balance
+    user = (await allocateMonthlyCredits()) ?? user;
   }
 
   return (
