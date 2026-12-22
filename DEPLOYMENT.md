@@ -101,6 +101,7 @@ Without these settings, the app runs normally and simply sends no emails.
 | `EMAIL_FROM` | Sender address on your verified domain | For emails |
 | `NEXT_PUBLIC_APP_URL` | `https://<your-domain>`, used in email links | Optional: defaults to the Vercel production URL |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | Support address shown to users | Optional: support links are hidden without it |
+| `CRON_SECRET` | A long random string, e.g. from `openssl rand -hex 32` | Yes, for the daily auto-complete job |
 | `MIGRATE_ON_BUILD` | `true` | Preview only, with its own database |
 
 Variables starting with `NEXT_PUBLIC_` are built into the pages, so after
@@ -141,9 +142,14 @@ changing one, redeploy for it to take effect.
 
 ## Things to know in production
 
-- **Doctors are paid when they mark an appointment complete.** Until they
-  do, the patient's credits stay held. Remind doctors to complete their
-  appointments.
+- **Doctors are paid when an appointment is completed.** Doctors can mark
+  it complete after it ends; if they don't, a daily cron job
+  (`vercel.json`, 03:00 UTC) completes it and pays them 24 hours after the
+  end. Vercel only runs cron jobs on production deployments, and sends
+  `CRON_SECRET` with each call; you can see the runs under Settings → Cron
+  Jobs. Patients can't cancel once an appointment has started, so a doctor
+  who never showed up is still paid after 24 hours unless an admin or the
+  doctor cancels it first.
 - **Clerk webhook deliveries** can be inspected and replayed in the Clerk
   dashboard if one fails.
 - **Logs.** Server errors, including failed emails and webhooks, appear in

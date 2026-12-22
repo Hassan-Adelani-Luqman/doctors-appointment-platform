@@ -9,8 +9,7 @@ import {
 } from "@/lib/action-result";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
-import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
-import { cancelAndRefund } from "@/lib/appointments";
+import { cancelAndRefund, completeAndPay } from "@/lib/appointments";
 import { doctorTimeZone } from "@/lib/doctors";
 import { queueEmails } from "@/lib/email";
 import { appointmentCancelledEmail } from "@/lib/notifications";
@@ -413,49 +412,11 @@ export async function markAppointmentCompleted(formData: FormData) {
 
     // Mark completed and pay the doctor, atomically and exactly once
     const updatedAppointment = await db.$transaction(async (tx) => {
-      // SCHEDULED -> COMPLETED; matches no row if a concurrent request
-      // already completed or cancelled it
-      const { count } = await tx.appointment.updateMany({
-        where: {
-          id: appointmentId,
-          doctorId: doctor.id,
-          status: "SCHEDULED",
-        },
-        data: {
-          status: "COMPLETED",
-        },
-      });
-
-      if (count === 0) {
+      if (!(await completeAndPay(tx, appointment))) {
+        // A concurrent request already completed or cancelled it
         throw new ActionError(
           "Only scheduled appointments can be marked as completed"
         );
-      }
-
-      // Pay the doctor unless they were already paid at booking (legacy)
-      const paid = await tx.appointment.updateMany({
-        where: {
-          id: appointmentId,
-          doctorCredited: false,
-        },
-        data: {
-          doctorCredited: true,
-        },
-      });
-
-      if (paid.count === 1) {
-        await tx.user.update({
-          where: { id: doctor.id },
-          data: { credits: { increment: APPOINTMENT_CREDIT_COST } },
-        });
-
-        await tx.creditTransaction.create({
-          data: {
-            userId: doctor.id,
-            amount: APPOINTMENT_CREDIT_COST,
-            type: "APPOINTMENT_DEDUCTION",
-          },
-        });
       }
 
       return tx.appointment.findUnique({ where: { id: appointmentId } });

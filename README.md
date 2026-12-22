@@ -201,7 +201,7 @@ doctors-appointment-platform/
 2. **Submit Credentials** → Upload medical credentials for verification
 3. **Wait for Approval** → Admin reviews and verifies credentials (rejected applications can be updated and resubmitted)
 4. **Set Availability** → Create time slots for consultations
-5. **Conduct Appointments** → Join video calls with patients, then mark them complete to receive the credits
+5. **Conduct Appointments** → Join video calls with patients, then mark them complete to receive the credits (appointments left unmarked are completed automatically a day after they end)
 6. **Request Payout** → Cash out earnings via PayPal ($8 per credit)
 
 ### Admin Journey
