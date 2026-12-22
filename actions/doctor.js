@@ -3,6 +3,7 @@
 import { db } from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 
 /**
  * Set doctor's availability slots
@@ -216,6 +217,16 @@ export async function cancelAppointment(formData) {
       throw new Error("Only scheduled appointments can be cancelled");
     }
 
+    // Patients cannot cancel (and get refunded) once the appointment has
+    // started. Doctors still can, e.g. to refund a patient after a no-show
+    // on the doctor's side; the cost then falls on the doctor.
+    const isPatient = appointment.patientId === user.id;
+    if (isPatient && new Date() >= new Date(appointment.startTime)) {
+      throw new Error(
+        "Appointments can no longer be cancelled once they have started"
+      );
+    }
+
     // Perform cancellation in a transaction
     await db.$transaction(async (tx) => {
       // Conditionally flip SCHEDULED -> CANCELLED. If a concurrent request
@@ -235,47 +246,44 @@ export async function cancelAppointment(formData) {
         throw new Error("Only scheduled appointments can be cancelled");
       }
 
-      // Always refund credits to patient and deduct from doctor
-      // Create credit transaction for patient (refund)
-      await tx.creditTransaction.create({
-        data: {
-          userId: appointment.patientId,
-          amount: 2,
-          type: "APPOINTMENT_DEDUCTION",
-        },
-      });
-
-      // Create credit transaction for doctor (deduction)
-      await tx.creditTransaction.create({
-        data: {
-          userId: appointment.doctorId,
-          amount: -2,
-          type: "APPOINTMENT_DEDUCTION",
-        },
-      });
-
-      // Update patient's credit balance (increment)
-      await tx.user.update({
-        where: {
-          id: appointment.patientId,
-        },
-        data: {
-          credits: {
-            increment: 2,
-          },
-        },
-      });
-
-      // Update doctor's credit balance (decrement)
+      // Refund the patient and take the credits back from the doctor.
+      // Doctor row is updated first to match the lock order used when
+      // booking (doctor, then patient) and avoid deadlocks.
       await tx.user.update({
         where: {
           id: appointment.doctorId,
         },
         data: {
           credits: {
-            decrement: 2,
+            decrement: APPOINTMENT_CREDIT_COST,
           },
         },
+      });
+
+      await tx.user.update({
+        where: {
+          id: appointment.patientId,
+        },
+        data: {
+          credits: {
+            increment: APPOINTMENT_CREDIT_COST,
+          },
+        },
+      });
+
+      await tx.creditTransaction.createMany({
+        data: [
+          {
+            userId: appointment.patientId,
+            amount: APPOINTMENT_CREDIT_COST,
+            type: "APPOINTMENT_DEDUCTION",
+          },
+          {
+            userId: appointment.doctorId,
+            amount: -APPOINTMENT_CREDIT_COST,
+            type: "APPOINTMENT_DEDUCTION",
+          },
+        ],
       });
     });
 

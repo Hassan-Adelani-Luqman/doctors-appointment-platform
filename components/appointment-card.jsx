@@ -539,8 +539,11 @@ export function AppointmentCard({
                 </Button>
               )}
 
-              {/* Cancel Button - For scheduled appointments */}
-              {appointment.status === "SCHEDULED" && (
+              {/* Cancel Button - For scheduled appointments (patients only
+                  until the start time; mirrors the server-side rule) */}
+              {appointment.status === "SCHEDULED" &&
+                (userRole === "DOCTOR" ||
+                  new Date() < new Date(appointment.startTime)) && (
                 <Button
                   variant="outline"
                   onClick={handleCancelAppointment}
