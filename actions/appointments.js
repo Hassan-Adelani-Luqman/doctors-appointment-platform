@@ -3,7 +3,7 @@
 import { db } from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
-import { deductCreditsForAppointment } from "@/actions/credits";
+import { APPOINTMENT_CREDIT_COST } from "@/lib/credits";
 import { Vonage } from "@vonage/server-sdk";
 import { addDays, addMinutes, format, isBefore, endOfDay } from "date-fns";
 import { Auth } from "@vonage/auth";
@@ -97,76 +97,85 @@ export async function bookAppointment(formData) {
       throw new Error("This time slot is not available");
     }
 
-    // Check if the patient has enough credits (2 credits per appointment)
-    if (patient.credits < 2) {
+    // Fail fast before creating a video session (re-checked atomically below)
+    if (patient.credits < APPOINTMENT_CREDIT_COST) {
       throw new Error("Insufficient credits to book an appointment");
     }
 
-    // Check if the requested time slot is available
-    const overlappingAppointment = await db.appointment.findFirst({
-      where: {
-        doctorId: doctorId,
-        status: "SCHEDULED",
-        OR: [
-          {
-            // New appointment starts during an existing appointment
-            startTime: {
-              lte: startTime,
-            },
-            endTime: {
-              gt: startTime,
-            },
-          },
-          {
-            // New appointment ends during an existing appointment
-            startTime: {
-              lt: endTime,
-            },
-            endTime: {
-              gte: endTime,
-            },
-          },
-          {
-            // New appointment completely overlaps an existing appointment
-            startTime: {
-              gte: startTime,
-            },
-            endTime: {
-              lte: endTime,
-            },
-          },
-        ],
-      },
-    });
-
-    if (overlappingAppointment) {
-      throw new Error("This time slot is already booked");
-    }
-
-    // Create a new Vonage Video API session
+    // Create a new Vonage Video API session. Done outside the transaction
+    // because it is an external call; if booking fails afterwards the unused
+    // session simply expires.
     const sessionId = await createVideoSession();
 
-    // Deduct credits from patient and add to doctor
-    const { success, error } = await deductCreditsForAppointment(
-      patient.id,
-      doctor.id
-    );
+    // Check availability, move credits and create the appointment atomically
+    const appointment = await db.$transaction(async (tx) => {
+      // Lock the doctor's row so concurrent bookings for this doctor run one
+      // at a time; the overlap check below then cannot race.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${doctor.id} FOR UPDATE`;
 
-    if (!success) {
-      throw new Error(error || "Failed to deduct credits");
-    }
+      // Reject if any scheduled appointment overlaps [startTime, endTime)
+      const overlappingAppointment = await tx.appointment.findFirst({
+        where: {
+          doctorId: doctor.id,
+          status: "SCHEDULED",
+          startTime: { lt: endTime },
+          endTime: { gt: startTime },
+        },
+      });
 
-    // Create the appointment with the video session ID
-    const appointment = await db.appointment.create({
-      data: {
-        patientId: patient.id,
-        doctorId: doctor.id,
-        startTime,
-        endTime,
-        patientDescription,
-        status: "SCHEDULED",
-        videoSessionId: sessionId, // Store the Vonage session ID
-      },
+      if (overlappingAppointment) {
+        throw new Error("This time slot is already booked");
+      }
+
+      // Deduct credits only if the patient still has enough. The condition is
+      // evaluated atomically, so concurrent bookings cannot overdraw.
+      const { count } = await tx.user.updateMany({
+        where: {
+          id: patient.id,
+          credits: { gte: APPOINTMENT_CREDIT_COST },
+        },
+        data: {
+          credits: { decrement: APPOINTMENT_CREDIT_COST },
+        },
+      });
+
+      if (count === 0) {
+        throw new Error("Insufficient credits to book an appointment");
+      }
+
+      await tx.user.update({
+        where: { id: doctor.id },
+        data: {
+          credits: { increment: APPOINTMENT_CREDIT_COST },
+        },
+      });
+
+      await tx.creditTransaction.createMany({
+        data: [
+          {
+            userId: patient.id,
+            amount: -APPOINTMENT_CREDIT_COST,
+            type: "APPOINTMENT_DEDUCTION",
+          },
+          {
+            userId: doctor.id,
+            amount: APPOINTMENT_CREDIT_COST,
+            type: "APPOINTMENT_DEDUCTION",
+          },
+        ],
+      });
+
+      return tx.appointment.create({
+        data: {
+          patientId: patient.id,
+          doctorId: doctor.id,
+          startTime,
+          endTime,
+          patientDescription,
+          status: "SCHEDULED",
+          videoSessionId: sessionId, // Store the Vonage session ID
+        },
+      });
     });
 
     revalidatePath("/appointments");
