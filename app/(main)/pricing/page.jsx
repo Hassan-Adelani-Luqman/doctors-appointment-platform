@@ -1,10 +1,7 @@
-import { redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CreditCard, Shield, Check } from "lucide-react";
-import { PricingTable } from "@clerk/nextjs";
+import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { SUPPORT_EMAIL } from "@/lib/support";
-import { Card, CardContent } from "@/components/ui/card";
 import Pricing from "@/components/pricing";
 
 export const metadata = {
@@ -51,7 +48,7 @@ export default async function PricingPage() {
       {SUPPORT_EMAIL && (
         <div className="max-w-3xl mx-auto mt-16 text-center">
           <h2 className="text-2xl font-bold text-white mb-2">
-            Questions? We're Here to Help
+            Questions? We&apos;re Here to Help
           </h2>
           <p className="text-muted-foreground mb-4">
             Contact our support team at{" "}

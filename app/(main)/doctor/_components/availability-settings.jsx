@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   Card,
@@ -23,7 +23,7 @@ export function AvailabilitySettings({ slots }) {
   const [showForm, setShowForm] = useState(false);
 
   // Custom hook for server action
-  const { loading, fn: submitSlots, data } = useFetch(setAvailabilitySlots);
+  const { loading, fn: submitSlots } = useFetch(setAvailabilitySlots);
 
   // React Hook Form
   const {
@@ -75,22 +75,18 @@ export function AvailabilitySettings({ slots }) {
       Intl.DateTimeFormat().resolvedOptions().timeZone
     );
 
-    await submitSlots(formData);
-  };
-
-  useEffect(() => {
-    if (data && data?.success) {
+    if (await submitSlots(formData)) {
       setShowForm(false);
       toast.success("Availability slots updated successfully");
     }
-  }, [data]);
+  };
 
   // Format a stored time as wall-clock time in the doctor's saved time zone
   // (fixed zone, so server and client render the same text)
   const formatTimeString = (dateString, timeZone = "UTC") => {
     try {
       return format(new TZDate(dateString, timeZone), "h:mm a");
-    } catch (e) {
+    } catch {
       return "Invalid time";
     }
   };

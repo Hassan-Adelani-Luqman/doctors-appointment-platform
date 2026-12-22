@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format } from "date-fns";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,35 +33,29 @@ import {
 import useFetch from "@/hooks/use-fetch";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { useNow } from "@/hooks/use-now";
 
 export function AppointmentCard({ appointment, userRole }) {
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState(null); // 'cancel', 'notes', 'video', or 'complete'
   const [notes, setNotes] = useState(appointment.notes || "");
   const router = useRouter();
+  const now = useNow();
 
   // UseFetch hooks for server actions
-  const {
-    loading: cancelLoading,
-    fn: submitCancel,
-    data: cancelData,
-  } = useFetch(cancelAppointment);
-  const {
-    loading: notesLoading,
-    fn: submitNotes,
-    data: notesData,
-  } = useFetch(addAppointmentNotes);
-  const {
-    loading: completeLoading,
-    fn: submitMarkCompleted,
-    data: completeData,
-  } = useFetch(markAppointmentCompleted);
+  const { loading: cancelLoading, fn: submitCancel } =
+    useFetch(cancelAppointment);
+  const { loading: notesLoading, fn: submitNotes } =
+    useFetch(addAppointmentNotes);
+  const { loading: completeLoading, fn: submitMarkCompleted } = useFetch(
+    markAppointmentCompleted
+  );
 
   // Format date and time
   const formatDateTime = (dateString) => {
     try {
       return format(new Date(dateString), "MMMM d, yyyy 'at' h:mm a");
-    } catch (e) {
+    } catch {
       return "Invalid date";
     }
   };
@@ -70,7 +64,7 @@ export function AppointmentCard({ appointment, userRole }) {
   const formatTime = (dateString) => {
     try {
       return format(new Date(dateString), "h:mm a");
-    } catch (e) {
+    } catch {
       return "Invalid time";
     }
   };
@@ -80,9 +74,7 @@ export function AppointmentCard({ appointment, userRole }) {
     if (userRole !== "DOCTOR" || appointment.status !== "SCHEDULED") {
       return false;
     }
-    const now = new Date();
-    const appointmentEndTime = new Date(appointment.endTime);
-    return now >= appointmentEndTime;
+    return now !== null && now >= new Date(appointment.endTime).getTime();
   };
 
   // Handle cancel appointment
@@ -96,7 +88,11 @@ export function AppointmentCard({ appointment, userRole }) {
     ) {
       const formData = new FormData();
       formData.append("appointmentId", appointment.id);
-      await submitCancel(formData);
+      if (await submitCancel(formData)) {
+        toast.success("Appointment cancelled successfully");
+        setOpen(false);
+        router.refresh();
+      }
     }
   };
 
@@ -122,7 +118,11 @@ export function AppointmentCard({ appointment, userRole }) {
     ) {
       const formData = new FormData();
       formData.append("appointmentId", appointment.id);
-      await submitMarkCompleted(formData);
+      if (await submitMarkCompleted(formData)) {
+        toast.success("Appointment marked as completed");
+        setOpen(false);
+        router.refresh();
+      }
     }
   };
 
@@ -133,7 +133,11 @@ export function AppointmentCard({ appointment, userRole }) {
     const formData = new FormData();
     formData.append("appointmentId", appointment.id);
     formData.append("notes", notes);
-    await submitNotes(formData);
+    if (await submitNotes(formData)) {
+      toast.success("Notes saved successfully");
+      setAction(null);
+      router.refresh();
+    }
   };
 
   // Handle join video call: the call page checks access and creates the
@@ -145,36 +149,11 @@ export function AppointmentCard({ appointment, userRole }) {
     router.push(`/video-call/${appointment.id}`);
   };
 
-  // Handle successful operations
-  useEffect(() => {
-    if (cancelData?.success) {
-      toast.success("Appointment cancelled successfully");
-      setOpen(false);
-      router.refresh();
-    }
-  }, [cancelData, router]);
-
-  useEffect(() => {
-    if (completeData?.success) {
-      toast.success("Appointment marked as completed");
-      setOpen(false);
-      router.refresh();
-    }
-  }, [completeData, router]);
-
-  useEffect(() => {
-    if (notesData?.success) {
-      toast.success("Notes saved successfully");
-      setAction(null);
-      router.refresh();
-    }
-  }, [notesData, router]);
-
   // Determine if the video call can be joined. Mirrors the server-side rule
-  // in lib/video.js: from 30 minutes before the start until 30 minutes after
+  // in lib/video.ts: from 30 minutes before the start until 30 minutes after
   // the scheduled end.
   const isAppointmentActive = () => {
-    const now = Date.now();
+    if (now === null) return false;
     const start = new Date(appointment.startTime).getTime();
     const end = new Date(appointment.endTime).getTime();
     return now >= start - 30 * 60 * 1000 && now <= end + 30 * 60 * 1000;
@@ -502,7 +481,8 @@ export function AppointmentCard({ appointment, userRole }) {
                   until the start time; mirrors the server-side rule) */}
               {appointment.status === "SCHEDULED" &&
                 (userRole === "DOCTOR" ||
-                  new Date() < new Date(appointment.startTime)) && (
+                  (now !== null &&
+                    now < new Date(appointment.startTime).getTime())) && (
                 <Button
                   variant="outline"
                   onClick={handleCancelAppointment}

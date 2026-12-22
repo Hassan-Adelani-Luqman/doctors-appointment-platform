@@ -1,6 +1,6 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ export function DoctorProfileForm({
     handleSubmit,
     formState: { errors },
     setValue,
-    watch,
+    control,
   } = useForm({
     resolver: zodResolver(doctorFormSchema),
     defaultValues: {
@@ -47,7 +47,7 @@ export function DoctorProfileForm({
   });
 
   // Watch specialty value for controlled select component
-  const specialtyValue = watch("specialty");
+  const specialtyValue = useWatch({ control, name: "specialty" });
 
   const submit = async (data) => {
     if (loading) return;

@@ -13,14 +13,18 @@ import { User, Stethoscope, Loader2 } from "lucide-react";
 import { setUserRole } from "@/actions/onboarding";
 import { DoctorProfileForm } from "@/components/doctor-profile-form";
 import useFetch from "@/hooks/use-fetch";
-import { useEffect } from "react";
 
 export default function OnboardingPage() {
   const [step, setStep] = useState("choose-role");
   const router = useRouter();
 
   // Custom hook for user role server action
-  const { loading, data, fn: submitUserRole } = useFetch(setUserRole);
+  const { loading, fn: submitUserRole } = useFetch(setUserRole);
+
+  const submitRole = async (formData) => {
+    const result = await submitUserRole(formData);
+    if (result) router.push(result.redirect);
+  };
 
   // Handle patient role selection
   const handlePatientSelection = async () => {
@@ -29,20 +33,14 @@ export default function OnboardingPage() {
     const formData = new FormData();
     formData.append("role", "PATIENT");
 
-    await submitUserRole(formData);
+    await submitRole(formData);
   };
-
-  useEffect(() => {
-    if (data && data?.success) {
-      router.push(data.redirect);
-    }
-  }, [data]);
 
   const onDoctorSubmit = async (formData) => {
     if (loading) return;
 
     formData.append("role", "DOCTOR");
-    await submitUserRole(formData);
+    await submitRole(formData);
   };
 
   // Role selection screen

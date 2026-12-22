@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -14,7 +14,7 @@ export function AppointmentForm({ doctorId, slot, onBack, onComplete }) {
   const [description, setDescription] = useState("");
 
   // Use the useFetch hook to handle loading, data, and error states
-  const { loading, data, fn: submitBooking } = useFetch(bookAppointment);
+  const { loading, fn: submitBooking } = useFetch(bookAppointment);
 
   // Handle form submission
   const handleSubmit = async (e) => {
@@ -28,19 +28,13 @@ export function AppointmentForm({ doctorId, slot, onBack, onComplete }) {
     formData.append("description", description);
 
     // Submit booking using the function from useFetch
-    await submitBooking(formData);
+    if (await submitBooking(formData)) {
+      toast.success("Appointment booked successfully!");
+      onComplete();
+    }
   };
 
   // Handle response after booking attempt
-  useEffect(() => {
-    if (data) {
-      if (data.success) {
-        toast.success("Appointment booked successfully!");
-        onComplete();
-      }
-    }
-  }, [data]);
-
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="bg-muted/20 p-4 rounded-lg border border-emerald-900/20 space-y-3">

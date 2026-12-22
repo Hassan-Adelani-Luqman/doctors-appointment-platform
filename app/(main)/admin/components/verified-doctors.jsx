@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Card,
   CardContent,
@@ -19,13 +19,10 @@ import { toast } from "sonner";
 export function VerifiedDoctors({ doctors }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [targetDoctor, setTargetDoctor] = useState(null);
-  const [actionType, setActionType] = useState(null);
 
-  const {
-    loading,
-    data,
-    fn: submitStatusUpdate,
-  } = useFetch(updateDoctorActiveStatus);
+  const { loading, fn: submitStatusUpdate } = useFetch(
+    updateDoctorActiveStatus
+  );
 
   const filteredDoctors = doctors.filter((doctor) => {
     const query = searchTerm.toLowerCase();
@@ -49,28 +46,23 @@ export function VerifiedDoctors({ doctors }) {
     formData.append("suspend", suspend ? "true" : "false");
 
     setTargetDoctor(doctor);
-    setActionType(suspend ? "SUSPEND" : "REINSTATE");
+    const result = await submitStatusUpdate(formData);
+    setTargetDoctor(null);
 
-    await submitStatusUpdate(formData);
-  };
+    if (!result) return;
 
-  useEffect(() => {
-    if (data?.success && targetDoctor && actionType) {
-      if (actionType === "SUSPEND") {
-        const n = data.cancelledAppointments ?? 0;
-        toast.success(
-          `Suspended ${targetDoctor.name}` +
-            (n > 0
-              ? `; ${n} appointment${n === 1 ? "" : "s"} cancelled and refunded`
-              : "")
-        );
-      } else {
-        toast.success(`Reinstated ${targetDoctor.name} successfully!`);
-      }
-      setTargetDoctor(null);
-      setActionType(null);
+    if (suspend) {
+      const n = result.cancelledAppointments ?? 0;
+      toast.success(
+        `Suspended ${doctor.name}` +
+          (n > 0
+            ? `; ${n} appointment${n === 1 ? "" : "s"} cancelled and refunded`
+            : "")
+      );
+    } else {
+      toast.success(`Reinstated ${doctor.name} successfully!`);
     }
-  }, [data]);
+  };
 
   return (
     <div>

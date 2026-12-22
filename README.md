@@ -183,7 +183,7 @@ doctors-appointment-platform/
 ├── tests/                        # Vitest integration tests
 ├── .github/workflows/ci.yml      # CI
 ├── vercel.json                   # Vercel build settings
-└── middleware.ts                 # Clerk auth middleware
+└── proxy.ts                      # Clerk auth (Next.js proxy, formerly middleware)
 ```
 
 ## 💡 Key Workflows

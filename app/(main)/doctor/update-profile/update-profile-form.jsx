@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -11,14 +10,15 @@ import useFetch from "@/hooks/use-fetch";
 
 export function UpdateProfileForm({ defaultValues }) {
   const router = useRouter();
-  const { loading, data, fn: submit } = useFetch(resubmitDoctorApplication);
+  const { loading, fn: resubmit } = useFetch(resubmitDoctorApplication);
 
-  useEffect(() => {
-    if (data?.success) {
+  const submit = async (formData) => {
+    const result = await resubmit(formData);
+    if (result) {
       toast.success("Application resubmitted for review");
-      router.push(data.redirect);
+      router.push(result.redirect);
     }
-  }, [data, router]);
+  };
 
   return (
     <DoctorProfileForm

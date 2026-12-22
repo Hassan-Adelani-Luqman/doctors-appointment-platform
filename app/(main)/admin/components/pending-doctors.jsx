@@ -23,18 +23,13 @@ import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { updateDoctorStatus } from "@/actions/admin";
 import useFetch from "@/hooks/use-fetch";
-import { useEffect } from "react";
 import { BarLoader } from "react-spinners";
 
 export function PendingDoctors({ doctors }) {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
 
   // Custom hook for approve/reject server action
-  const {
-    loading,
-    data,
-    fn: submitStatusUpdate,
-  } = useFetch(updateDoctorStatus);
+  const { loading, fn: submitStatusUpdate } = useFetch(updateDoctorStatus);
 
   // Open doctor details dialog
   const handleViewDetails = (doctor) => {
@@ -54,14 +49,10 @@ export function PendingDoctors({ doctors }) {
     formData.append("doctorId", doctorId);
     formData.append("status", status);
 
-    await submitStatusUpdate(formData);
-  };
-
-  useEffect(() => {
-    if (data && data?.success) {
+    if (await submitStatusUpdate(formData)) {
       handleCloseDialog();
     }
-  }, [data]);
+  };
 
   return (
     <div>

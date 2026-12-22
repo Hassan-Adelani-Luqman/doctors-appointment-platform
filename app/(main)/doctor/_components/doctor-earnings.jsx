@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +44,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
   } = earnings;
 
   // Custom hook for payout request
-  const { loading, data, fn: submitPayoutRequest } = useFetch(requestPayout);
+  const { loading, fn: submitPayoutRequest } = useFetch(requestPayout);
 
   // Check if there's any pending payout
   const pendingPayout = payouts.find(
@@ -62,16 +62,12 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
     const formData = new FormData();
     formData.append("paypalEmail", paypalEmail);
 
-    await submitPayoutRequest(formData);
-  };
-
-  useEffect(() => {
-    if (data?.success) {
+    if (await submitPayoutRequest(formData)) {
       setShowPayoutDialog(false);
       setPaypalEmail("");
       toast.success("Payout request submitted successfully!");
     }
-  }, [data]);
+  };
 
   const platformFee = availableCredits * 2; // $2 per credit
 
@@ -211,7 +207,7 @@ export function DoctorEarnings({ earnings, payouts = [] }) {
                 <Alert>
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-sm">
-                    Your payout request is being processed. You'll receive the
+                    Your payout request is being processed. You&apos;ll receive the
                     payment once an admin approves it. Your credits will be
                     deducted after processing.
                   </AlertDescription>

@@ -7,6 +7,9 @@ import { toast } from "sonner";
  * Mutating server actions return `{ success: false, error }` instead of
  * throwing (Next.js hides thrown messages in production), so such results are
  * treated as errors: the message is shown in a toast and `data` is left as is.
+ *
+ * `fn` resolves to the action's result when it succeeded and to undefined
+ * when it failed, so callers can react right after awaiting it.
  */
 const useFetch = (cb) => {
   const [data, setData] = useState(undefined);
@@ -26,13 +29,16 @@ const useFetch = (cb) => {
         );
         setError(actionError);
         toast.error(actionError.message);
-      } else {
-        setData(response);
-        setError(null);
+        return undefined;
       }
+
+      setData(response);
+      setError(null);
+      return response;
     } catch (error) {
       setError(error);
       toast.error(error.message);
+      return undefined;
     } finally {
       setLoading(false);
     }
