@@ -3,6 +3,7 @@
 import { db } from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import z from "zod";
 
 const CREDIT_VALUE = 10; // $10 per credit total
 const PLATFORM_FEE_PER_CREDIT = 2; // $2 platform fee
@@ -30,10 +31,19 @@ export async function requestPayout(formData) {
       throw new Error("Doctor not found");
     }
 
+    // Only verified doctors may cash out credits
+    if (doctor.verificationStatus !== "VERIFIED") {
+      throw new Error("Only verified doctors can request payouts");
+    }
+
     const paypalEmail = formData.get("paypalEmail");
 
     if (!paypalEmail) {
       throw new Error("PayPal email is required");
+    }
+
+    if (!z.string().email().safeParse(paypalEmail).success) {
+      throw new Error("Please enter a valid PayPal email");
     }
 
     // Check if doctor has any pending payout requests

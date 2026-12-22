@@ -3,6 +3,8 @@
 import { db } from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import { doctorFormSchema } from "@/lib/schema";
+import { SPECIALTIES } from "@/lib/specialities";
 
 /**
  * Sets the user's role and related information
@@ -20,6 +22,13 @@ export async function setUserRole(formData) {
   });
 
   if (!user) throw new Error("User not found in database");
+
+  // A role can only be chosen once. Without this, a patient could switch to
+  // DOCTOR (turning purchased credits into "earned" credits) or a verified
+  // doctor could reset their own verification.
+  if (user.role !== "UNASSIGNED") {
+    throw new Error("Your role has already been set");
+  }
 
   const role = formData.get("role");
 
@@ -45,15 +54,24 @@ export async function setUserRole(formData) {
 
     // For doctor role - need additional information
     if (role === "DOCTOR") {
-      const specialty = formData.get("specialty");
-      const experience = parseInt(formData.get("experience"), 10);
-      const credentialUrl = formData.get("credentialUrl");
-      const description = formData.get("description");
+      // Validate inputs server-side with the same schema the form uses
+      const parsed = doctorFormSchema.safeParse({
+        specialty: formData.get("specialty"),
+        experience: Number(formData.get("experience")),
+        credentialUrl: formData.get("credentialUrl"),
+        description: formData.get("description"),
+      });
 
-      // Validate inputs
-      if (!specialty || !experience || !credentialUrl || !description) {
-        throw new Error("All fields are required");
+      if (!parsed.success) {
+        throw new Error(parsed.error.issues[0]?.message || "Invalid input");
       }
+
+      if (!SPECIALTIES.some((s) => s.name === parsed.data.specialty)) {
+        throw new Error("Invalid specialty");
+      }
+
+      const { specialty, experience, credentialUrl, description } =
+        parsed.data;
 
       await db.user.update({
         where: {
